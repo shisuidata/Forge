@@ -58,6 +58,13 @@ CI=true WRANGLER_SEND_METRICS=false wrangler --cwd /tmp \
 
 `wrangler.jsonc` 只绑定静态资产目录 `dist` 与 `forge.ss-data.cc`，关闭 workers.dev 与版本预览 URL；没有 API、数据库、模型、Secret 或 Runtime 绑定。从 `/tmp` 运行，避免仓库根目录的自动配置发现。只使用已有 Cloudflare 授权，不扩大 OAuth 权限。是否上线以部署回执和真实域名的逐文件比对为准。
 
+## Cloudflare 上线回执（2026-12-11，forge connect 指南）
+
+- 源码提交：`2a29a5d`（`/guides/mcp/` 新增“3. 接上你自己的数据库”，原第 3 节改为第 4 节，边界补充 `forge connect` 的限制与实测范围；首页“本地试跑”的入口文字加上“或接上自己的只读库”。其余页面与设计不变）。由推送触发的 `Deploy website` 工作流部署，Cloudflare 版本 `d9544f9f-5842-404c-aa8a-c74d42ad59c3`。
+- 产物：29 页、115 个文件。发布后线上 `/guides/mcp/` 与首页同本地构建逐字节一致（首页在发布后的最初一次请求仍返回旧内容，随后一致），两页 HTTP 200。本次只比对了这两个改动页面，没有逐文件比对全部产物。
+- 部署前对同一构建用真实浏览器检查：指南页与首页入口在 1440px 和 390px 均无横向溢出、无页面错误；提示框在两种宽度下正常显示。本次没有重跑链接检查和 axe 自动无障碍检查。
+- 未部署 Forge API、Pi、模型或数据库；R0.6 与 H 门禁不变。
+
 ## Cloudflare 上线回执（2026-10-28，MCP 接入指南）
 
 - 源码提交：`0825b49`（新增 `/guides/mcp/`“接入你的 Agent（MCP）”，首页 FAQ 与“本地试跑”加入口；其余页面与设计不变）。100% 流量版本 `b06dbed5-a468-4016-9fe4-ce0d31f324b2`，取代 `46dd88ff`。本次未打标签。

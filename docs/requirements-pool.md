@@ -2623,3 +2623,4 @@ Forge 的公开定位面向国际开源开发者，但 GitHub 仓库首页默认
   - 实测中发现并修复：PostgreSQL 目录会列出角色无 `SELECT` 权限的表，初版会把它们放进可查范围；现只暴露实际可读的对象，显式指定不可读的表即拒绝。初版沿用了枚举采样，会把小表里的真实取值（如姓名、电话）写进 Registry 草稿；现 `forge connect` 不采样。
   - 测试：`tests/test_connect.py` 9 项，覆盖真实 SQLite（含带空格路径与视图）与本机 PostgreSQL 17 实例（只读、可写、可建表、超级用户四种角色）；PostgreSQL 用例在没有服务端二进制的环境跳过。全量回归：Python 3.14 全套 1071 passed / 26 skipped；未改动 Pi 与 Python/Pi Contract，未跑 Pi 测试。
   - 未做：未用真实 Agent 客户端（如 Claude Code）冒烟，只经官方 MCP 客户端 stdio 验证；未测 MySQL、BigQuery、Snowflake；未更新官网指南；未提交、未推送、未部署。
+  - 后续（2026-12-11，用户先后要求“提交并推送吧”“把官网指南也更新一下”）：代码与文档提交 `3e050c6` 已推送，远端 CI 通过；官网指南 `/guides/mcp/` 新增“接上你自己的数据库”一节并经推送触发的工作流上线（`2a29a5d`），回执见 [官网说明](../website/README.md)。未部署 Runtime。
