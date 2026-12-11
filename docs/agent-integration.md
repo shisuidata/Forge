@@ -56,9 +56,25 @@ forge quickstart --agent --yes --serve --workdir .forge/sandbox
 
 没有审批工具。`review_required` 的结果只告诉模型请用户在自己的终端运行 `forge review <query_run_id>`：它展示实际 SQL、请求者、目的与范围，交互确认后提交一次批准；没有交互式终端时拒绝运行，因此 Agent 的非交互 shell 不能代为批准。创建响应丢失时按幂等键找回同一运行，不重复创建。
 
+- 本机自有数据库：`forge mcp --connect` 读取运行中的 `forge connect` 会话，客户端配置不保存凭证，见下节。
 - 正式接入：环境变量 `FORGE_BASE_URL`、`FORGE_API_KEY`（Agent 凭证）、`FORGE_MANDATE_ID`。客户端配置文件会保存这些值，应按密钥管理；凭证不出现在工具参数、工具结果或日志中。
 - 演示：`forge mcp --demo` 在 `~/.forge/mcp-demo`（每次启动重建，仅删除带演示标记的目录）拉起合成 Forge 服务并签发 12 小时 Mandate：`numbers` 自主、`secrets` 需审核；人审用 `forge review --demo <id>`。合成审核人密钥与 Agent 在同一台机器上，具备文件访问能力的 Agent 仍可能读取，仅因数据为合成才可接受。MCP 进程退出（关闭 stdin 或 SIGTERM）时演示服务随之停止。
 - 结果会进入模型上下文；敏感表不应设为自主表或不纳入 Mandate。
+
+## 接入自己的数据库（`forge connect`）
+
+`forge connect` 是“自己的只读库 + 本机 Agent”的单机形态：一条命令完成只读检查、Registry 草稿、主体与凭证登记、本机服务和 Mandate 签发，之后用 `forge mcp --connect` 接入 MCP 客户端、用 `forge review --connect <id>` 审批。它只调用上文同一组 v2 接口，不新增执行路径或状态。
+
+| 步骤 | 行为 | 失败关闭 |
+|---|---|---|
+| 只读检查 | PostgreSQL：检查超级用户、`pg_write_all_data` 等预置角色、数据库/schema 的 `CREATE`、表与列的写权限；SQLite：以 `mode=ro` 打开 | 发现写权限即拒绝启动并列出发现项；无法检查的方言需 `--assume-readonly`，记为 `assumed` |
+| Registry 草稿 | 默认 schema 中该角色可 `SELECT` 的表与视图，只含结构，不读取数据行、不采样取值 | 没有可读对象、指定的表不存在或无 `SELECT` 权限即拒绝 |
+| 范围 | `--tables` 限定可查询范围（上限 127 张）；`--autonomous` 指定免审表，默认为空 | 免审表不在范围内即拒绝 |
+| 运行 | 服务只监听 `127.0.0.1`；Mandate 最长 24 小时，默认 12 小时 | 工作目录已属于另一个数据库，或不是 `forge connect` 创建的非空目录即拒绝 |
+
+- 工作目录（默认 `~/.forge/connect`，0700）保存 Registry 草稿、QueryRun 与治理事件、三份 0600 密钥文件和 `connect.json`；数据库 URL 不写入。重启沿用主体、凭证与历史记录；范围不变且 Mandate 仍有效时沿用同一 Mandate 与端口，范围变化则撤销旧 Mandate 并重新签发，表范围变化记为 `acl.changed` 事件。
+- **单机形态的边界**：管理员、审核人密钥与 Agent 密钥在同一台机器上，能读取操作者文件的 Agent 也能读取它们。此形态下人工审核防误操作，不防有意越权；职责分离需要把 `forge connect` 放到另一个系统用户或主机，或采用上文的正式部署。数据库只读角色始终是最终边界。
+- 只读检查不能排除以该角色身份写入的 `SECURITY DEFINER` 函数；只读取默认 schema；已在 SQLite 与 PostgreSQL 17 实测，其余方言未做端到端验证。
 
 ## 调用约束
 

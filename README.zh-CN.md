@@ -66,6 +66,32 @@ forge quickstart --yes --workdir .forge/quickstart-proof
 `--yes` 只是 Demo 便利参数。真实 Enforce 部署仍必须使用已认证的创建者/审批者分离，并提交匹配的不可变 review hashes。
 如果这是独立试跑，请通过 [Quickstart adoption report](https://github.com/shisuidata/Forge/issues/new?template=quickstart-adoption.yml) 提交脱敏后的 `run_receipt`、fresh-clone setup time、第一处失败或困惑，以及你对输出边界的理解。Forge 不发送遥测。校验和只用于发现回执漂移和去重，不是身份证明；GitHub 作者身份提供公开来源。
 
+### 接入你自己的数据库
+
+`forge connect` 把同一套受治理运行时放到你已有的数据库前面，让既有 Agent 的第一条受控查询跑在你自己的表结构上，而不是合成数据上：
+
+```bash
+export FORGE_DATABASE_URL='postgresql://forge_reader:…@db.internal:5432/shop'   # 只读角色
+forge connect --autonomous paid_orders        # 其余表都要等你审核
+claude mcp add forge -- forge mcp --connect   # 另开终端；客户端配置里不保存任何凭证
+forge review --connect qr_<query-run-id>      # 读过实际 SQL 后批准一条待审查询
+```
+
+它依次做三件事：
+
+1. **检查该角色不能写。** PostgreSQL 上实际检查角色权限（超级用户、写入类预置角色、`CREATE`、表和列的写权限），发现任何一项就拒绝启动，并列出发现的权限和创建只读角色的示例。SQLite 文件以 `mode=ro` 打开。其他数据库目前无法检查权限，必须显式传 `--assume-readonly` 才继续，会话状态中只读一项标为 `assumed` 而非已验证。
+2. **从库结构生成 Registry 草稿**，只含结构：该角色可 `SELECT` 的表和视图、字段、类型、主键和已声明的外键。不读取任何数据行，真实取值不会进入草稿。之后在 `registry.json` 里补的说明，下次运行会保留。
+3. **启动仅监听本机回环地址的 Forge 服务**，并为本地 Agent 签发 Mandate。默认没有任何表可自主执行，需用 `--autonomous` 指明；`--tables` 进一步收窄 Agent 可查询的范围。
+
+状态与审计轨迹保存在 `~/.forge/connect`（或 `--workdir`），重启后保留；一个目录只绑定一个数据库。数据库 URL 只传给服务进程，不写入该目录。Mandate 最长 24 小时（`--hours`，默认 12），到期后重新运行 `forge connect` 续期；范围不变时重启会沿用同一 Mandate 和端口，MCP 客户端无需改配置。
+
+指向真实数据前需要知道的边界：
+
+- 数据库角色是最终边界。只读检查只说明没有发现写权限，不能排除以该角色身份写入的 `SECURITY DEFINER` 函数。
+- 管理员和审核人密钥与 Agent 的密钥是同一台机器上的文件，能读你文件的 Agent 也能读到它们。因此单机形态下 `forge review` 防的是误操作，不是有意越权的 Agent；审批必须由人掌握时，把 `forge connect` 放到另一个系统用户或主机上运行。
+- 只读取该角色的默认 schema（要暴露其他 schema，请设置角色的 `search_path`）。已在 SQLite 和 PostgreSQL 17 上验证；MySQL 等需要 `--assume-readonly`，未做端到端验证。
+- 自主执行的查询结果会进入 Agent 的模型上下文。请暴露去掉敏感字段的视图，而不是原始表。
+
 ### 完整自然语言问数 Demo（可选）
 
 下面的宽口径 NLQ Demo 需要 LLM 与 Embedding 配置，不属于 Trust Runtime Golden Path：

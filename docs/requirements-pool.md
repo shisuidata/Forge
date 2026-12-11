@@ -2596,3 +2596,30 @@ Forge 的公开定位面向国际开源开发者，但 GitHub 仓库首页默认
 - **建议顺序**：jizhou 一期（M20，不依赖 Forge）先上线并收集“答不了的问题”；据此决定是否接受本需求；接受后先做 jizhou `ai` 视图与只读角色，再部署 Forge 与 Registry。
 - **范围更新（2026-10-28，同日）**：用户决定先只给即舟老板一人使用，对话前端改为 Hermes（Python 私人智能体），jizhou 侧只提供 MCP 工具层（jizhou M20a 已实现）。对本需求的影响：调用方变为 Hermes，可在其容器内直接以 stdio 运行 `forge mcp`，上文缺口 2（Node 调 v2 HTTP）不再必需；缺口 3 简化为单一用户；缺口 1（服务型 Agent 的 Mandate 续期，Hermes 常驻）与缺口 4（生产 Docker 部署）仍成立。状态仍为 assessed、待用户决定。
 - **官网（2026-10-28）**：按用户“按照你的建议来吧”，新增官网指南 `/guides/mcp/` 并从首页链接，提交 `0825b49`，Cloudflare 版本 `b06dbed5`；线上 115 个文件与本地构建逐字节一致，回执见 [官网说明](../website/README.md#cloudflare-上线回执2026-10-28mcp-接入指南)。邀请文案由助手起草、由用户决定名单与发送，未代发。
+
+## REQ-2026-12-11-077：产品收敛为“关口 + 账本”，并补上“接入自己的数据库”与 Registry 冷启动
+
+- **原始表达与决定**：用户 2026-11-20 说“这个项目，可能未来要成为一个商业项目了，当然也开源，你觉得有搞头吗”，随后问“从产品角度，你觉得还欠什么”和“以目前的模型能力，你觉得我们的产品有必要吗”。助手的判断：工程底座够用，欠的是外人“用得上、看得见价值、买得下来”的几段；模型能力已使“帮模型写对 SQL”（Forge JSON 受约束生成、准确率 Benchmark）失去卖点，而授权、问责和组织口径不是模型能力问题。建议产品主体只留“关口 + 账本”，并先只做两件事：① 一条“接我自己的库”的路径；② Registry 冷启动的零配置档位。用户 2026-12-11 回复“按照你的建议继续吧”。
+- **状态**：accepted（范围限于下方“本次接受的范围”）→ implementation verified（本地 SQLite 与本机 PostgreSQL 17）。其余各项为 captured，未批准实施。
+- **问题证据**：R0.6 自 2026-09-03 起无外部回执；`forge quickstart` 与 `forge mcp --demo` 只跑合成 SQLite，回答不了“接到我自己的库上是什么样”。接真实库此前需要手工完成 `.env`/环境变量、`forge sync --apply`、治理 manifest 与 bootstrap、三份凭证、启动服务、签发 Mandate 六步，且 `DATABASE_READONLY_CONFIRMED` 只是声明，Readiness 自己写明“不构成独立权限验证”。三轮 500 题 Forge 与 Direct SQL 统计持平（313 vs 314）且多用约 60% tokens。“卡点在接入路径”是助手依据仓库现状的推断，没有外部用户反馈佐证。
+- **本次接受的范围**：
+  1. `forge connect`：对调用者自己的数据库完成只读检查 → 结构草稿 → 本机服务 → Mandate；`forge mcp --connect`、`forge review --connect` 读取该会话。只调用现有 v2 接口，不新增执行路径、任务状态或审批旁路。
+  2. Registry 零配置档位：只含结构（可读的表与视图、字段、类型、主键、已声明外键），不读取数据行；默认全部表需人审，免审表须显式指定。
+  3. 只读检查由声明改为实测（PostgreSQL 权限检查；SQLite `mode=ro`）；无法检查的方言必须显式 `--assume-readonly` 并记为未验证。
+- **价值**：外部开发者在自己的表结构上看到第一条被放行、待审或被拒的查询；只读边界第一次有独立验证而不是口头声明；Registry 从“先建模才能用”变为“先用起来再补语义”。
+- **风险和缓解**：
+  - 真实数据进入本机：不采样取值、数据库 URL 不落盘、工作目录 0700、密钥 0600、服务只监听回环地址。
+  - 单机形态下管理员/审核人密钥与 Agent 同机，能读文件的 Agent 可自批：在命令输出、README 与接入文档中明示“此形态防误操作，不防有意越权”，职责分离需另一系统用户或主机。未在代码层解决。
+  - 只读检查的盲区：`SECURITY DEFINER` 函数、非默认 schema、PostgreSQL 以外的方言；均写入文档，不宣称已覆盖。
+  - 结构草稿没有业务语义：查询能跑不等于口径正确，Explain 的 `integrity=verified` 仍只证明证据未被篡改。
+- **替代方案**：只写一篇“如何手工接入真实库”的文档（成本最低，但六步手工流程正是摩擦所在）；托管演示库（维护者经手数据，与“不托管”的已定边界冲突）；先做买方视图或审批分级（没有真实使用就没有可展示的账）。
+- **机会成本**：不推进 H 独立审核、3/14 治理覆盖、只读拒绝清单、Benchmark 与 Product Shell。与 REQ-075“冻结新增功能”的关系：本项是同一目标（取得外部采用）的接入摩擦修复，不新增数据源 Connector 或 Forge 侧模型能力。
+- **验收与可证伪条件**：
+  - 工程：真实 SQLite 文件与真实 PostgreSQL 只读角色下，自主表 prepare→execute→explain、非自主表停在 `review_required`、写语句与范围外表被拒；可写角色、可建表角色、超级用户均被拒并列出发现项；数据库密码不出现在工作目录任何文件与错误信息中；重启保留审计记录；官方 MCP 客户端经 stdio 走通 `--connect`。
+  - 采用：是否有外部开发者用它接上自己的库，仍只由外部回执判断；本项不关闭 R0.6。若外部试用者卡在别处，上面“卡点在接入路径”的推断即被否证。
+- **未批准、仅记录的后续候选**（需用户逐项决定）：给买方看的审计摘要（拦了什么、谁批的）；审批推送到飞书/钉钉与风险分级放行；用模型做独立复核（口径、结果合理性）以替代人审 SQL；对外表述改为买方语言；把 Forge JSON 与准确率 Benchmark 降为可选适配器并收敛对外产品面；商业化路径（先服务、后组织级能力收费，安全能力不收费）。其中“市场比看上去窄”“人审拦不住口径错误”是助手判断，无外部数据支撑。
+- **实施与验证（2026-12-11）**：
+  - 新增 `forge/connect.py` 与 `forge connect`（`--db`/`--db-env`、`--tables`、`--autonomous`、`--assume-readonly`、`--workdir`、`--hours`、`--max-rows`、`--timeout`）；`forge mcp --connect`、`forge review --connect`。`forge/quickstart.py` 的本机服务与治理初始化改为可复用（`bootstrap_local`、可覆盖的服务环境与端口），Quickstart 行为不变。`registry/sync.py` 的 `run_sync` 新增 `tables`、`include_views`、`sample_values` 参数，默认值保持 `forge sync` 原行为。
+  - 实测中发现并修复：PostgreSQL 目录会列出角色无 `SELECT` 权限的表，初版会把它们放进可查范围；现只暴露实际可读的对象，显式指定不可读的表即拒绝。初版沿用了枚举采样，会把小表里的真实取值（如姓名、电话）写进 Registry 草稿；现 `forge connect` 不采样。
+  - 测试：`tests/test_connect.py` 9 项，覆盖真实 SQLite（含带空格路径与视图）与本机 PostgreSQL 17 实例（只读、可写、可建表、超级用户四种角色）；PostgreSQL 用例在没有服务端二进制的环境跳过。全量回归：Python 3.14 全套 1071 passed / 26 skipped；未改动 Pi 与 Python/Pi Contract，未跑 Pi 测试。
+  - 未做：未用真实 Agent 客户端（如 Claude Code）冒烟，只经官方 MCP 客户端 stdio 验证；未测 MySQL、BigQuery、Snowflake；未更新官网指南；未提交、未推送、未部署。

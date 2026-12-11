@@ -76,7 +76,26 @@ def _sample_enum_values(conn, table: Table, col_name: str) -> list:
     )
 
 
-def _introspect(database_url: str) -> dict[str, dict[str, dict]]:
+def list_relations(database_url: str, *, include_views: bool = False) -> list[str]:
+    """Names of the tables (and optionally views) in the connection's default schema."""
+    engine = create_engine(database_url)
+    try:
+        inspector = inspect(engine)
+        names = list(inspector.get_table_names())
+        if include_views:
+            names += [name for name in inspector.get_view_names() if name not in names]
+        return names
+    finally:
+        engine.dispose()
+
+
+def _introspect(
+    database_url: str,
+    *,
+    tables: list[str] | None = None,
+    include_views: bool = False,
+    sample_values: bool = True,
+) -> dict[str, dict[str, dict]]:
     """
     内省数据库，返回每个表的列结构及低基数列的枚举值。
 
@@ -85,6 +104,9 @@ def _introspect(database_url: str) -> dict[str, dict[str, dict]]:
 
     Args:
         database_url: SQLAlchemy 格式的数据库连接字符串。
+        tables:       只内省这些表；None 表示默认 schema 的全部表。未列出的表不会被读取。
+        include_views: 同时内省视图（视图是向 Agent 暴露脱敏数据的常用方式）。
+        sample_values: False 时只读结构，不查询任何数据行，Registry 中不出现真实取值。
 
     Returns:
         {table_name: {col_name: {"enum": [...]} or {}}}
@@ -93,8 +115,14 @@ def _introspect(database_url: str) -> dict[str, dict[str, dict]]:
     inspector = inspect(engine)
     result: dict[str, dict[str, dict]] = {}
 
+    relation_names = list(inspector.get_table_names())
+    if include_views:
+        relation_names += [name for name in inspector.get_view_names() if name not in relation_names]
+    if tables is not None:
+        relation_names = [name for name in relation_names if name in set(tables)]
+
     with engine.connect() as conn:
-        for table_name in inspector.get_table_names():
+        for table_name in relation_names:
             col_infos = inspector.get_columns(table_name)
             table = Table(table_name, MetaData(), autoload_with=conn)
             table_cols: dict[str, dict] = {}
@@ -133,7 +161,7 @@ def _introspect(database_url: str) -> dict[str, dict[str, dict]]:
                 is_small_int_col = any(
                     t in col_type for t in ("BOOL", "TINYINT", "SMALLINT", "INTEGER", "INT")
                 )
-                if not is_id_col and (is_string_col or is_small_int_col):
+                if sample_values and not is_id_col and (is_string_col or is_small_int_col):
                     try:
                         vals = _sample_enum_values(conn, table, col_name)
                         if vals:
@@ -293,7 +321,14 @@ def _normalize_type(raw: str) -> str:
     return "unknown"
 
 
-def run_sync(database_url: str, registry_path: Path) -> dict:
+def run_sync(
+    database_url: str,
+    registry_path: Path,
+    *,
+    tables: list[str] | None = None,
+    include_views: bool = False,
+    sample_values: bool = True,
+) -> dict:
     """
     内省数据库并将结构层增量写入 registry_path。
 
@@ -302,13 +337,22 @@ def run_sync(database_url: str, registry_path: Path) -> dict:
     Args:
         database_url:   目标数据库连接字符串。
         registry_path:  schema.registry.json 的写入路径（Path 对象）。
+        tables:         只同步这些表；其余表不读取，也不进入 Registry。
+        include_views:  同时同步视图。
+        sample_values:  False 时不采样枚举值，不读取任何数据行。
 
     Returns:
         写入磁盘的 registry 字典，与文件内容完全一致。
     """
     registry_path.parent.mkdir(parents=True, exist_ok=True)
-    live_tables = _introspect(database_url)
-    live_relationships = _introspect_declared_relationships(database_url)
+    live_tables = _introspect(database_url, tables=tables, include_views=include_views,
+                              sample_values=sample_values)
+    live_relationships = [
+        relationship
+        for relationship in _introspect_declared_relationships(database_url)
+        if relationship["from"].split(".", 1)[0] in live_tables
+        and relationship["to"].split(".", 1)[0] in live_tables
+    ]
 
     existing: dict = {}
     if registry_path.exists():

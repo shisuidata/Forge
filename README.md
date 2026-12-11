@@ -453,6 +453,32 @@ claude mcp add forge -e FORGE_BASE_URL=https://forge.internal -e FORGE_API_KEY=<
 
 The reviewer then approves with `FORGE_BASE_URL=… FORGE_API_KEY=<reviewer key> forge review qr_<id>`. Query results are returned to the agent and enter its model context; keep sensitive tables out of `autonomous_tables` or out of the Mandate. Verified with Claude Code 2.1.312 and MCP Python SDK 2.3.0.
 
+### Connect your own database
+
+`forge connect` puts the same governed runtime in front of a database you already have, so your agent's first governed query runs on your schema instead of the synthetic demo:
+
+```bash
+export FORGE_DATABASE_URL='postgresql://forge_reader:…@db.internal:5432/shop'   # a role that can only read
+forge connect --autonomous paid_orders        # every other table waits for your review
+claude mcp add forge -- forge mcp --connect   # in another terminal; no credential goes into the client config
+forge review --connect qr_<query-run-id>      # approve a waiting query after reading its SQL
+```
+
+What it does, in order:
+
+1. **Checks that the role cannot write.** On PostgreSQL it inspects the role's privileges (superuser, write roles, `CREATE`, table and column write grants) and refuses to start if any is found, printing what it found and how to create a read-only role. SQLite files are opened with `mode=ro`. For other databases Forge cannot inspect privileges yet, so it refuses unless you pass `--assume-readonly`; the session state then marks read-only as `assumed`, not verified.
+2. **Drafts a Registry from the live schema**, structure only: tables and views the role may `SELECT` from, their columns, types, keys and declared foreign keys. No row is read, so no value from your data reaches the draft. Descriptions you add to `registry.json` later survive the next run.
+3. **Starts a loopback-only Forge server** and issues a Mandate for a local agent. Nothing is autonomous unless you name it with `--autonomous`; `--tables` narrows what the agent may query at all.
+
+State and the audit trail live in `~/.forge/connect` (or `--workdir`) and survive restarts; the directory is bound to one database. The database URL is passed to the server process and never written there. A Mandate lasts at most 24 hours (`--hours`, default 12); run `forge connect` again to renew it, and a restart with the same scope keeps the same Mandate and port so the MCP client keeps working.
+
+Limits you should know before pointing it at real data:
+
+- The database role is the final boundary. The read-only check finds no write privilege; it does not rule out a `SECURITY DEFINER` function that writes on the role's behalf.
+- The admin and reviewer keys are files on the same machine as the agent's. An agent that can read your files could use them, so on one machine `forge review` is a gate against mistakes, not against an agent that goes looking. Run `forge connect` under another OS user or host when approval must stay with a person.
+- Only the role's default schema is read (set the role's `search_path` to expose another one). Verified against SQLite and PostgreSQL 17; MySQL and others need `--assume-readonly` and are untested end to end.
+- Results of autonomous queries enter the agent's model context. Expose views without sensitive columns rather than base tables.
+
 ### Full natural-language development demo (optional)
 
 The broader NLQ demo requires LLM and embedding configuration and is not part of the Trust Runtime Golden Path:

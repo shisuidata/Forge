@@ -312,7 +312,7 @@ def demo_state(root: Path) -> dict[str, str]:
         raise RuntimeError(f"No running `forge mcp --demo` found in {root}") from exc
 
 
-def serve(*, demo: bool, workdir: Path | None) -> None:
+def serve(*, demo: bool, workdir: Path | None, connect: bool = False) -> None:
     """Run over stdio. stdout belongs to the MCP protocol, so all human guidance goes to stderr."""
     try:
         import mcp  # noqa: F401
@@ -338,11 +338,25 @@ def serve(*, demo: bool, workdir: Path | None) -> None:
             sys.stderr.flush()
             os._exit(exc.code if isinstance(exc.code, int) else 1)
         return
+    if connect:
+        from forge.connect import connect_state, default_connect_dir
+
+        # Read the running `forge connect` session, so the client configuration holds no credential.
+        state = connect_state(workdir or default_connect_dir())
+        try:
+            agent_key = Path(state["agent_key_file"]).read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise RuntimeError(f"Cannot read the agent credential of {workdir or default_connect_dir()}") from exc
+        review = "forge review --connect" + ("" if workdir is None else f" --workdir {workdir}")
+        _run_stdio(state["base_url"], agent_key, state["mandate_id"], review,
+                   " This runtime fronts the operator's own database through `forge connect`.")
+        return
     base_url = os.environ.get("FORGE_BASE_URL", "http://127.0.0.1:8000")
     api_key, mandate_id = os.environ.get("FORGE_API_KEY", ""), os.environ.get("FORGE_MANDATE_ID", "")
     if not api_key or not mandate_id:
         print("forge mcp needs FORGE_API_KEY (the agent's credential) and FORGE_MANDATE_ID; "
-              "use `forge mcp --demo` to try it on synthetic data.", file=sys.stderr)
+              "use `forge mcp --connect` beside a running `forge connect`, or `forge mcp --demo` "
+              "to try it on synthetic data.", file=sys.stderr)
         raise SystemExit(2)
     _run_stdio(base_url, api_key, mandate_id, "forge review", "")
 

@@ -266,11 +266,13 @@ def _cmd_review(args: argparse.Namespace) -> None:
     """Human approval in a terminal: show the exact SQL and scope, then approve it once."""
     import httpx
 
-    if args.demo:
+    if args.demo or args.connect:
+        from .connect import connect_state, default_connect_dir
         from .mcp_server import default_demo_dir, demo_state
 
+        read_state, default_dir = (demo_state, default_demo_dir) if args.demo else (connect_state, default_connect_dir)
         try:
-            state = demo_state(Path(args.workdir) if args.workdir else default_demo_dir())
+            state = read_state(Path(args.workdir).expanduser() if args.workdir else default_dir())
             key = Path(state["reviewer_key_file"]).read_text(encoding="utf-8").strip()
         except (RuntimeError, OSError) as exc:
             print(exc, file=sys.stderr)
@@ -330,6 +332,50 @@ def _cmd_review(args: argparse.Namespace) -> None:
     print(f"{args.query_run_id}: {run['status']}" + (f", {result['row_count']} row(s)" if result else ""))
     if run["status"] != "completed":
         raise SystemExit(1)
+
+
+def _cmd_connect(args: argparse.Namespace) -> None:
+    """Serve the caller's own database through a local governed runtime until interrupted."""
+    import threading
+
+    from .connect import ConnectError, connected_runtime, default_connect_dir
+
+    database_url = args.db or os.environ.get(args.db_env, "")
+    if not database_url:
+        print(f"Set {args.db_env} to the database URL of a read-only role, or pass --db.", file=sys.stderr)
+        raise SystemExit(2)
+
+    def names(value: str | None) -> list[str]:
+        return [item.strip() for item in (value or "").split(",") if item.strip()]
+
+    workdir = Path(args.workdir) if args.workdir else default_connect_dir()
+    suffix = f" --workdir {workdir}" if args.workdir else ""
+    try:
+        with connected_runtime(
+            database_url=database_url, workdir=workdir, tables=names(args.tables) or None,
+            autonomous=names(args.autonomous), assume_readonly=args.assume_readonly,
+            hours=args.hours, max_rows=args.max_rows, timeout_seconds=args.timeout,
+        ) as runtime:
+            review_only = [name for name in runtime["tables"] if name not in runtime["autonomous_tables"]]
+            print(f"\nForge is governing {runtime['datasource_id']} at {runtime['base_url']}")
+            print(f"  Runs without review: {', '.join(runtime['autonomous_tables']) or '(none)'}")
+            print(f"  Needs your review:   {', '.join(review_only) or '(none)'}")
+            print(f"  Mandate {runtime['mandate_id']} expires {runtime['expires_at']}; "
+                  "run forge connect again to renew it.")
+            print("\nConnect an MCP client (no credential goes into its configuration):")
+            print(f"  claude mcp add forge -- forge mcp --connect{suffix}")
+            print(f"Approve a waiting query:  forge review --connect{suffix} <query_run_id>")
+            print(f"Audit trail:              {runtime['base_url']}/admin/dashboard "
+                  f"(log in with the key in {runtime['admin_key_file']})")
+            print("\nThe database role is the final boundary. The admin and reviewer keys are files on this "
+                  "machine; keep them from the agent when approval must stay with a person.")
+            print("Press Ctrl-C to stop.", flush=True)
+            threading.Event().wait()
+    except KeyboardInterrupt:
+        print("\nForge connect stopped; the audit trail stays in " + str(workdir))
+    except ConnectError as exc:
+        print(f"forge connect: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
 
 
 def _cmd_governance_mandate(args: argparse.Namespace) -> None:
@@ -761,8 +807,10 @@ def main() -> None:
     review_parser = subparsers.add_parser(
         "review", help="Approve a review-required QueryRun after reading its SQL (interactive)", allow_abbrev=False)
     review_parser.add_argument("query_run_id")
-    review_parser.add_argument("--demo", action="store_true", help="Use the running `forge mcp --demo` server")
-    review_parser.add_argument("--workdir", help="Demo directory when it is not the default")
+    review_source = review_parser.add_mutually_exclusive_group()
+    review_source.add_argument("--demo", action="store_true", help="Use the running `forge mcp --demo` server")
+    review_source.add_argument("--connect", action="store_true", help="Use the running `forge connect` runtime")
+    review_parser.add_argument("--workdir", help="Demo or connect directory when it is not the default")
     review_parser.add_argument("--url", default=os.environ.get("FORGE_BASE_URL", "http://127.0.0.1:8000"))
     review_parser.add_argument("--api-key-env", default="FORGE_API_KEY", help="Environment variable containing the reviewer key")
     review_parser.add_argument("--timeout", type=float, default=30.0)
@@ -770,9 +818,39 @@ def main() -> None:
     # ── mcp subcommand ────────────────────────────────────────────────────────
     mcp_parser = subparsers.add_parser(
         "mcp", help="Serve the governed API to an MCP client over stdio as the agent principal", allow_abbrev=False)
-    mcp_parser.add_argument("--demo", action="store_true",
+    mcp_source = mcp_parser.add_mutually_exclusive_group()
+    mcp_source.add_argument("--demo", action="store_true",
                             help="Start a fresh synthetic Forge server and Mandate instead of using FORGE_* settings")
-    mcp_parser.add_argument("--workdir", help="Demo directory (default ~/.forge/mcp-demo; recreated on each start)")
+    mcp_source.add_argument("--connect", action="store_true",
+                            help="Use the running `forge connect` runtime instead of FORGE_* settings")
+    mcp_parser.add_argument("--workdir", help="Demo directory (default ~/.forge/mcp-demo; recreated on each start) "
+                                              "or connect directory (default ~/.forge/connect)")
+
+    # ── connect subcommand ────────────────────────────────────────────────────
+    connect_parser = subparsers.add_parser(
+        "connect", allow_abbrev=False,
+        help="Put a local governed runtime in front of your own read-only database",
+        description=(
+            "Check that the database role cannot write, draft a Registry from the live schema, start a "
+            "loopback-only Forge server and issue a Mandate for a local agent. Every table needs human "
+            "review unless named with --autonomous. Runs until interrupted; running it again keeps the "
+            "audit trail in --workdir."
+        ),
+    )
+    connect_parser.add_argument("--db", metavar="URL", help="Database URL (visible in shell history and process "
+                                                            "listings; prefer --db-env)")
+    connect_parser.add_argument("--db-env", metavar="NAME", default="FORGE_DATABASE_URL",
+                                help="Environment variable holding the database URL (default FORGE_DATABASE_URL)")
+    connect_parser.add_argument("--tables", metavar="A,B", help="Tables or views the agent may query "
+                                                                "(default: all in the role's default schema)")
+    connect_parser.add_argument("--autonomous", metavar="A,B", default="",
+                                help="Tables the agent may query without human review (default: none)")
+    connect_parser.add_argument("--assume-readonly", action="store_true",
+                                help="Proceed when Forge cannot inspect this database's privileges; marked as assumed, not verified")
+    connect_parser.add_argument("--workdir", help="State and audit directory (default ~/.forge/connect)")
+    connect_parser.add_argument("--hours", type=float, default=12, help="Mandate lifetime, at most 24 (default 12)")
+    connect_parser.add_argument("--max-rows", type=int, default=200, help="Rows returned per query (default 200)")
+    connect_parser.add_argument("--timeout", type=int, default=30, help="Query timeout in seconds (default 30)")
 
     # ── quickstart subcommand ─────────────────────────────────────────────────
     quickstart_parser = subparsers.add_parser(
@@ -967,11 +1045,14 @@ def main() -> None:
         _cmd_quickstart(args)
     elif args.command == "review":
         _cmd_review(args)
+    elif args.command == "connect":
+        _cmd_connect(args)
     elif args.command == "mcp":
         from .mcp_server import serve
 
         try:
-            serve(demo=args.demo, workdir=Path(args.workdir).expanduser().resolve() if args.workdir else None)
+            serve(demo=args.demo, connect=args.connect,
+                  workdir=Path(args.workdir).expanduser().resolve() if args.workdir else None)
         except RuntimeError as exc:
             print(exc, file=sys.stderr)
             raise SystemExit(2) from exc

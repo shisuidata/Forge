@@ -58,7 +58,7 @@ def _write_demo_inputs(workdir: Path) -> None:
         (workdir / name).write_text("{}\n", encoding="utf-8")
 
 
-def _server_environment(workdir: Path) -> dict[str, str]:
+def _server_environment(workdir: Path, overrides: dict[str, str] | None = None) -> dict[str, str]:
     # Never inherit application credentials, dotenv paths or a caller's database.
     inherited = ("PATH", "HOME", "TMPDIR", "SYSTEMROOT", "VIRTUAL_ENV", "DYLD_LIBRARY_PATH")
     environment = {key: os.environ[key] for key in inherited if key in os.environ}
@@ -85,43 +85,64 @@ def _server_environment(workdir: Path) -> dict[str, str]:
         "LLM_API_KEY": "", "EMBED_API_KEY": "", "FEISHU_APP_ID": "",
         "DINGTALK_APP_KEY": "",
     })
+    environment.update(overrides or {})
     return environment
 
 
-def _bootstrap_demo(workdir: Path) -> None:
-    manifest = {
-        "schema_version": 1,
-        "teams": [{"team_id": "quickstart-workspace", "organization_id": "quickstart-org",
-                   "display_name": "Synthetic quickstart", "allowed_tables": ["numbers", "secrets"]}],
-        "principals": [
-            {"principal_id": principal, "team_id": "quickstart-workspace",
-             "display_name": principal, "principal_type": kind, "role": role, "status": "active"}
-            for principal, kind, role in (
-                ("quickstart-admin", "human", "admin"),
-                ("quickstart-reviewer", "human", "reviewer"),
-                ("quickstart-agent", "agent", "member"),
-            )
-        ],
-        "channel_bindings": [],
-    }
-    (workdir / "bootstrap.json").write_text(json.dumps(manifest), encoding="utf-8")
-    bootstrap_code = (
-        "from pathlib import Path\n"
-        "import json, os\n"
-        "from forge.governance import bootstrap\n"
-        "from forge.governance_credentials import create_credential\n"
-        "bootstrap(json.loads(Path('bootstrap.json').read_text()))\n"
-        "for name in ('admin', 'reviewer', 'agent'):\n"
-        "    _, token = create_credential('quickstart-' + name)\n"
-        "    fd = os.open(name + '.key', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)\n"
-        "    with os.fdopen(fd, 'w') as file: file.write(token)\n"
-    )
+def bootstrap_local(workdir: Path, environment: dict[str, str], *, prefix: str,
+                    label: str, tables: list[str]) -> None:
+    """Register one workspace with admin/reviewer/agent principals and 0600 key files.
+
+    A workdir that is already bootstrapped keeps its principals and keys; only its table ACL
+    is brought in line with ``tables`` (recorded as an ``acl.changed`` governance event).
+    """
+    workspace = f"{prefix}-workspace"
+    manifest_path = workdir / "bootstrap.json"
+    first_run = not manifest_path.exists()
+    if first_run:
+        manifest = {
+            "schema_version": 1,
+            "teams": [{"team_id": workspace, "organization_id": f"{prefix}-org",
+                       "display_name": label, "allowed_tables": tables}],
+            "principals": [
+                {"principal_id": f"{prefix}-{name}", "team_id": workspace,
+                 "display_name": f"{prefix}-{name}", "principal_type": kind, "role": role, "status": "active"}
+                for name, kind, role in (
+                    ("admin", "human", "admin"),
+                    ("reviewer", "human", "reviewer"),
+                    ("agent", "agent", "member"),
+                )
+            ],
+            "channel_bindings": [],
+        }
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        code = (
+            "from pathlib import Path\n"
+            "import json, os, sys\n"
+            "from forge.governance import bootstrap\n"
+            "from forge.governance_credentials import create_credential\n"
+            "bootstrap(json.loads(Path('bootstrap.json').read_text()))\n"
+            "for name in ('admin', 'reviewer', 'agent'):\n"
+            "    _, token = create_credential(sys.argv[1] + '-' + name)\n"
+            "    fd = os.open(name + '.key', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)\n"
+            "    with os.fdopen(fd, 'w') as file: file.write(token)\n"
+        )
+        arguments = [prefix]
+    else:
+        code = (
+            "import json, sys\n"
+            "from agent.tenant import tenants\n"
+            "tenants.set_allowed_tables(sys.argv[1], json.loads(sys.argv[2]))\n"
+        )
+        arguments = [workspace, json.dumps(tables)]
     completed = subprocess.run(
-        [sys.executable, "-c", bootstrap_code], cwd=workdir,
-        env=_server_environment(workdir), stdout=subprocess.DEVNULL,
+        [sys.executable, "-c", code, *arguments], cwd=workdir,
+        env=environment, stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL, check=False,
     )
     if completed.returncode:
+        if first_run:
+            manifest_path.unlink(missing_ok=True)
         raise QuickstartError("Isolated governance bootstrap failed")
 
 
@@ -136,8 +157,9 @@ def _server_failure(log_path: Path) -> QuickstartError:
 
 
 @contextmanager
-def _local_server(workdir: Path) -> Iterator[str]:
-    port = _available_port()
+def _local_server(workdir: Path, environment: dict[str, str] | None = None,
+                  port: int | None = None) -> Iterator[str]:
+    port = port or _available_port()
     base_url = f"http://127.0.0.1:{port}"
     log_path = workdir / "server.log"
     with log_path.open("w", encoding="utf-8") as log:
@@ -153,7 +175,7 @@ def _local_server(workdir: Path) -> Iterator[str]:
                 str(port),
             ],
             cwd=workdir,
-            env=_server_environment(workdir),
+            env=environment or _server_environment(workdir),
             stdout=log,
             stderr=subprocess.STDOUT,
             text=True,
@@ -205,7 +227,8 @@ def _exit_on_termination() -> Iterator[None]:
 def isolated_runtime(workdir: Path) -> Iterator[str]:
     """Synthetic data, admin/reviewer/agent principals with 0600 key files, and a local server."""
     _write_demo_inputs(workdir)
-    _bootstrap_demo(workdir)
+    bootstrap_local(workdir, _server_environment(workdir), prefix="quickstart",
+                    label="Synthetic quickstart", tables=["numbers", "secrets"])
     with _exit_on_termination(), _local_server(workdir) as base_url:
         yield base_url
 

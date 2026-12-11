@@ -1079,6 +1079,8 @@ R0.6 当前证据状态：公开采用入口已收敛为“fresh clone → `forg
 
 R0.6 采用接入切片（`REQ-2026-10-28-075`，用户 2026-10-28 批准“实现吧”）：为降低外部开发者把既有 Agent 接入 Forge 的成本，新增自部署的 `forge mcp`（stdio，可选 `[mcp]` extra，MCP Python SDK 2.x）作为 v2 受治理 API 的无状态 Agent 客户端，工具限于 scope/prepare/execute/get/explain/cancel，不提供审批；新增交互式 `forge review` 供指定真人在 Agent 会话外批准；`forge mcp --demo` 复用 Quickstart 隔离运行时提供合成沙箱。门禁：官方 MCP 客户端在真实隔离 Forge 上覆盖自主执行、人审、拒绝、取消、撤销、丢失响应找回与 stdio 端到端，凭证不出现在工具定义/结果中，至少一个真实客户端冒烟。不设止损日期（用户决定），不托管服务、不新增数据源或 Forge 侧模型生成；外部回执仍是 R0.6 的唯一关闭依据。
 
+R0.6 采用接入切片二（`REQ-2026-12-11-077`，用户 2026-12-11 “按照你的建议继续吧”）：`forge quickstart` 与 `forge mcp --demo` 只证明 Forge 能在合成数据上运行，接真实库此前需六步手工配置且只读仅为声明。新增 `forge connect`：实测数据库角色不可写 → 生成不读数据行的结构 Registry 草稿 → 启动仅回环的本机服务 → 签发 Mandate（默认全部表需人审），并以 `forge mcp --connect` / `forge review --connect` 接入既有 Agent 与人工审核。门禁：真实 SQLite 与真实 PostgreSQL 只读角色上走通自主执行、待审与拒绝；可写、可建表与超级用户角色被拒；数据库密码不落盘；重启保留审计记录。只调用现有 v2 接口，不新增执行路径、Connector 或 Forge 侧模型生成；单机形态的同机密钥边界写入文档而非宣称已解决。外部回执仍是 R0.6 的唯一关闭依据。
+
 R0.6 兼容性维护：`REQ-2026-09-03-027` 允许用公共 Benchmark 历史失败证据修复确定性 Compiler 缺陷，但不得发起未授权模型调用、改变输入/输出 Contract、按数据集写特例、宣称完整 500 题新分数或替代外部采用门禁。首个切片仅处理未投影聚合别名的排序展开，并要求保持可见结果列不变、离线复算公共失败样本和通过全量回归。
 
 R0.6 兼容性维护关闭证据：Compiler 现在只在非集合查询中把未投影 `agg.as` 排序引用展开为原聚合表达式，不向结果追加隐藏列；已投影别名保持不变。公开 BIRD 历史 Run `hbr_453ac77d1fc34478b39e0d19dc5b6741` 离线回放中，case 988 run 3 从执行失败变为 Official EA exact match；case 1011 的两个同类候选恢复可执行但仍因输出列契约不匹配保持失败。聚焦测试 `63 passed / 2 skipped`，Python 全套 `678 passed / 28 skipped`，Pi `118 passed`，TypeScript typecheck、Python compileall 与 diff check 通过；没有新模型调用，完整 500 题分数和 R0.6 外部采用门禁均不变。
