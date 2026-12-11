@@ -1,6 +1,6 @@
 ---
 title: 接入你的 Agent（MCP）
-description: 用 forge mcp 让 Claude Code 等 MCP 客户端在 Forge 授权内查询，范围外由人审核
+description: 用 forge mcp 让 Claude Code 等 MCP 客户端在 Forge 授权内查询，范围外由人审核；用 forge connect 接上你自己的只读数据库
 ---
 
 ## 它做什么
@@ -48,7 +48,50 @@ forge review --demo qr_<query-run-id>
 
 `forge review` 没有交互式终端时拒绝运行，因此 Agent 的非交互 shell 不能替你批准。演示模式下合成审核人密钥与 Agent 在同一台机器上，有文件访问能力的 Agent 理论上仍能读到它；因为数据是合成的才可以接受。正式部署时，审核人凭证不要放在 Agent 所在的机器上。
 
-## 3. 接入你自己的 Forge 服务
+## 3. 接上你自己的数据库
+
+`forge connect` 把同一套关口放到你已有的数据库前面，让 Agent 的第一条受控查询跑在你自己的表结构上。准备一个**只能读**的数据库角色，然后：
+
+```bash
+export FORGE_DATABASE_URL='postgresql://forge_reader:…@db.internal:5432/shop'
+forge connect --autonomous paid_orders
+```
+
+这条命令会一直运行，依次做三件事：
+
+1. **检查这个角色不能写。** PostgreSQL 上实际检查角色权限：超级用户、写入类预置角色、`CREATE`、表和列的写权限。发现任何一项就拒绝启动，并列出发现的权限和创建只读角色的示例。SQLite 文件以只读方式打开。其他数据库目前无法检查权限，必须显式加 `--assume-readonly` 才继续，并标为“未验证”。
+2. **从库结构生成 Registry 草稿。** 只收这个角色可以 `SELECT` 的表和视图，只含结构：字段、类型、主键和已声明的外键。不读取任何数据行。之后你在 `registry.json` 里补的说明，下次运行会保留。
+3. **启动只监听本机的 Forge 服务，并给本地 Agent 签发授权。** 默认所有表都要等你审核；只有用 `--autonomous` 点名的表可以自主执行。`--tables` 可以进一步收窄 Agent 能查询的范围。
+
+另开一个终端，把它接到 MCP 客户端。客户端配置里不保存任何凭证：
+
+```bash
+claude mcp add forge -- forge mcp --connect
+```
+
+Agent 的查询停在 `review_required` 时，在你自己的终端读过实际 SQL 再批准：
+
+```bash
+forge review --connect qr_<query-run-id>
+```
+
+几个常用选项：
+
+| 选项 | 作用 |
+|---|---|
+| `--tables a,b` | 只允许 Agent 查询这些表或视图（默认：该角色默认 schema 中全部可读对象，最多 127 个） |
+| `--autonomous a,b` | 这些表免审核（默认：没有） |
+| `--hours 12` | 授权有效期，最长 24 小时；到期后重新运行 `forge connect` 续期 |
+| `--workdir 目录` | 状态与审计记录的位置（默认 `~/.forge/connect`），一个目录只对应一个数据库 |
+| `--db-env 变量名` | 从哪个环境变量读取数据库 URL（默认 `FORGE_DATABASE_URL`） |
+
+审计记录在重启后保留，可以在命令输出给出的本机 Dashboard 地址查看。数据库 URL 只传给服务进程，不写入磁盘。范围不变时重启会沿用同一份授权和端口，MCP 客户端不用改配置。
+
+:::caution[单机形态的边界]
+管理员和审核人的密钥，与 Agent 的密钥是同一台机器上的文件。能读你文件的 Agent 也能读到它们。所以在这种形态下，`forge review` 防的是误操作，不是有意越权的 Agent。审批必须由人掌握时，请把 `forge connect` 放到另一个系统用户或另一台主机上运行，或按下一节正式部署。
+:::
+
+## 4. 接入你自己的 Forge 服务
 
 管理员先为 Agent 签发凭证和授权（Mandate），步骤见 GitHub 上的 [README：Connect your own agent](https://github.com/shisuidata/Forge#connect-your-own-agent-governed-api-v2)。然后把 Agent 凭证和授权交给 MCP 进程：
 
@@ -68,7 +111,10 @@ FORGE_BASE_URL=https://forge.internal FORGE_API_KEY=<审核人凭证> forge revi
 
 ## 边界
 
-- 查询结果会返回给 Agent，进入模型上下文。敏感表不要放进自主范围，或不要放进授权。
-- Forge 的只读检查不能替代数据库权限；数据源必须使用只读账号。
+- 查询结果会返回给 Agent，进入模型上下文。敏感表不要放进自主范围，或不要放进授权；优先暴露去掉敏感字段的视图。
+- Forge 的只读检查不能替代数据库权限；数据源必须使用只读账号。数据库角色始终是最后一道边界。
+- `forge connect` 的只读检查只说明没有发现写权限，不能排除以该角色身份写入的 `SECURITY DEFINER` 函数；只读取该角色的默认 schema（要暴露其他 schema，请设置角色的 `search_path`）。
+- 自动生成的 Registry 草稿没有业务口径。查询能跑通不等于口径正确。
 - 已实测：Claude Code 2.1.312 + MCP Python SDK 2.3.0（2026-10-28，合成演示）。Cursor 等其他客户端尚未实测。
+- `forge connect` 已实测：SQLite 文件与本机 PostgreSQL 17 上的测试数据（2026-12-11，经 MCP 官方客户端）。MySQL 等其他数据库、真实业务数据和真实 Agent 客户端尚未实测。
 - 这是维护者自己的验证，不是外部采用证据。如果你独立试过，欢迎通过 [Quickstart 回执表单](https://github.com/shisuidata/Forge/issues/new?template=quickstart-adoption.yml)告诉我们卡在哪里。
