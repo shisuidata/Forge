@@ -75,6 +75,14 @@ Agent 的查询停在 `review_required` 时，在你自己的终端读过实际 
 forge review --connect qr_<query-run-id>
 ```
 
+想知道这段时间发生了什么，不用逐条翻记录，要一份摘要：
+
+```bash
+forge audit --connect --days 7
+```
+
+它输出一份 Markdown：Agent 请求了多少查询，多少条自主执行，多少条经人批准后执行，多少条被拒以及原因，谁批准的，读了哪些表。摘要不含 SQL 文本、问题和结果数据，只有管理员能读；加 `--out audit.md` 可以存成文件转交给不在场的人。
+
 几个常用选项：
 
 | 选项 | 作用 |
@@ -113,6 +121,8 @@ FORGE_BASE_URL=https://forge.internal FORGE_API_KEY=<审核人凭证> forge revi
 
 - 查询结果会返回给 Agent，进入模型上下文。敏感表不要放进自主范围，或不要放进授权；优先暴露去掉敏感字段的视图。
 - Forge 的只读检查不能替代数据库权限；数据源必须使用只读账号。数据库角色始终是最后一道边界。
+- 每条查询都在只读的数据库会话里执行。即使 Forge 的 SQL 检查漏掉了写语句，数据库也会拒绝。已在 SQLite 和 PostgreSQL 上验证；MySQL 的对应语句没有在真实服务上跑过；BigQuery 和 Snowflake 没有这种开关。
+- 审计摘要只统计到达 Forge 的请求，看不到绕过 Forge 的访问。一条查询通过，说明它被授权且只读，不说明口径一定正确。
 - `forge connect` 的只读检查只说明没有发现写权限，不能排除以该角色身份写入的 `SECURITY DEFINER` 函数；只读取该角色的默认 schema（要暴露其他 schema，请设置角色的 `search_path`）。
 - 自动生成的 Registry 草稿没有业务口径。查询能跑通不等于口径正确。
 - 已实测：Claude Code 2.1.312 + MCP Python SDK 2.3.0（2026-10-28，合成演示）。Cursor 等其他客户端尚未实测。
