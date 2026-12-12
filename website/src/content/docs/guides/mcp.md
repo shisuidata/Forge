@@ -23,7 +23,7 @@ source .venv/bin/activate
 pip install -e ".[mcp]"
 ```
 
-PyPI 上同名的 `forge` 是另一个无关项目，请从源码目录安装。
+Forge 的发行包名是 `forge-gate`（命令和 import 仍是 `forge`），目前还没有发布到 PyPI，请从源码目录安装。PyPI 上的 `forge` 是另一个无关项目，不要 `pip install forge`。
 
 ## 2. 用合成数据体验
 

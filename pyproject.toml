@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "forge"
+name = "forge-gate"
 version = "0.1.0"
 description = "Trustworthy AI-assisted data querying with constrained candidates, deterministic SQL compilation, and execution guardrails."
 readme = "README.md"

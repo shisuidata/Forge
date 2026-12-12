@@ -433,6 +433,8 @@ Ran this independently? Submit the sanitized `run_receipt`, fresh-clone setup ti
 
 ```bash
 pip install -e ".[mcp]"          # in your Forge checkout; the MCP SDK is an optional extra
+                                 # the distribution is named forge-gate and is not on PyPI yet;
+                                 # `pip install forge` installs an unrelated project
 claude mcp add forge-demo -- forge mcp --demo
 ```
 

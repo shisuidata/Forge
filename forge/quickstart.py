@@ -249,7 +249,7 @@ def _response_json(response: httpx.Response, operation: str) -> dict[str, Any]:
 
 def _forge_version() -> str:
     try:
-        return version("forge")
+        return version("forge-gate")
     except PackageNotFoundError:
         return "uninstalled"
 

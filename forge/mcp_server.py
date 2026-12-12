@@ -318,7 +318,8 @@ def serve(*, demo: bool, workdir: Path | None, connect: bool = False) -> None:
         import mcp  # noqa: F401
     except ImportError:
         print("forge mcp needs the optional MCP SDK. Install Forge with its [mcp] extra from your checkout "
-              "or distribution, e.g. pip install -e '.[mcp]' (the PyPI package named forge is unrelated).",
+              "e.g. pip install -e '.[mcp]'. The distribution is named forge-gate; "
+              "the PyPI package named forge is unrelated.",
               file=sys.stderr)
         raise SystemExit(2)
     if demo:

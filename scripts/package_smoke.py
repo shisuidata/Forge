@@ -25,7 +25,9 @@ def main():
         assert not any("/charts/" in name or name.endswith((".db", ".sqlite", "/forge.yaml", "/.env")) for name in names)
 
     import forge
+    from importlib.metadata import version
     from forge.compiler import compile_query
+    assert version("forge-gate"), "the distribution is named forge-gate; the import package stays forge"
     assert "SELECT" in compile_query({"scan": "numbers", "select": ["numbers.n"]})
     for package, name in (("forge", "schema.json"), ("web", "templates/product_base.html"), ("web", "static/product/product-pages.js"),
                           ("web", "static/vendor/tailwind.css"), ("web", "static/vendor/marked.umd.js")):

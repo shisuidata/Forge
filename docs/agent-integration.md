@@ -45,7 +45,7 @@ forge quickstart --agent --yes --serve --workdir .forge/sandbox
 
 ## MCP 接入（`forge mcp`）
 
-`forge mcp` 让 Claude Code、Cursor 等 MCP 客户端以 Agent 主体使用上面的 v2 链路。它在用户本机以 stdio 运行，是 v2 HTTP API 的无状态客户端：不保存 QueryRun 状态、不做授权判断，维护者不托管任何服务。依赖为可选 extra（在 Forge 检出目录 `pip install -e ".[mcp]"`；PyPI 上同名的 `forge` 是无关项目）。
+`forge mcp` 让 Claude Code、Cursor 等 MCP 客户端以 Agent 主体使用上面的 v2 链路。它在用户本机以 stdio 运行，是 v2 HTTP API 的无状态客户端：不保存 QueryRun 状态、不做授权判断，维护者不托管任何服务。依赖为可选 extra（在 Forge 检出目录 `pip install -e ".[mcp]"`）。发行包名为 `forge-gate`，import 包与命令仍是 `forge`；`forge-gate` 尚未发布到 PyPI，PyPI 上的 `forge` 是无关项目，不要 `pip install forge`。
 
 | 工具 | 对应接口 | 说明 |
 |---|---|---|

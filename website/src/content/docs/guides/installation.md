@@ -27,7 +27,7 @@ Quickstart 创建隔离合成 SQLite、合成身份凭证与本地服务，经 v
 
 ## 版本与安装证据
 
-上述命令安装公开仓库当前源码，不代表已经发布 PyPI 包或稳定 Release。[最新公开测试摘要](https://github.com/shisuidata/Forge/blob/main/docs/archive/engineering/latest-test-report-2026-10-22.md)记录了公开 `main` 提交 `e50b0a0` 的 wheel 与 sdist 构建、全新虚拟环境安装和合成 Quickstart；它不是对之后的提交、每次新克隆或当前部署的认证。
+上述命令安装公开仓库当前源码，不代表已经发布 PyPI 包或稳定 Release。发行包名是 `forge-gate`（命令和 import 仍是 `forge`），尚未发布；PyPI 上的 `forge` 是另一个无关项目，不要 `pip install forge`。[最新公开测试摘要](https://github.com/shisuidata/Forge/blob/main/docs/archive/engineering/latest-test-report-2026-10-22.md)记录了公开 `main` 提交 `e50b0a0` 的 wheel 与 sdist 构建、全新虚拟环境安装和合成 Quickstart；它不是对之后的提交、每次新克隆或当前部署的认证。
 
 ## 实际集成前先确认边界
 
