@@ -2642,4 +2642,5 @@ Forge 的公开定位面向国际开源开发者，但 GitHub 仓库首页默认
   - `forge/executor.py` 新增 `_enforce_readonly_session`，在每次执行前设置只读会话；MySQL 的 “READ ONLY transaction” 错误归入 `execution_permission_denied`。
   - 新增 `forge/audit_summary.py`、契约 `audit-summary-v1`、`GET /api/v2/audit/summary` 与 `forge audit`（`--connect`、`--days`、`--json`、`--out`）；`forge connect` 的输出加入该命令。
   - 测试：`tests/test_executor.py` 1 项、`tests/test_connect.py` 2 项（PostgreSQL 用例在没有服务端二进制的环境跳过）。全量回归：Python 3.14 全套 1074 passed / 26 skipped；未改动 Pi，未跑 Pi 测试。
-  - 未做：MySQL 只读语句未在真实服务上运行；未更新官网；包名未定——PyPI 上 `forge`、`forge-runtime`、`forgegate` 已被占用，`forge-trust`、`forge-gate`、`forge-data`、`forge-data-runtime`、`shisui-forge` 在 2026-12-12 查询时未注册（未核对是否会被相似名规则拦截）。
+  - 未做：MySQL 只读语句未在真实服务上运行；包名未定——PyPI 上 `forge`、`forge-runtime`、`forgegate` 已被占用，`forge-trust`、`forge-gate`、`forge-data`、`forge-data-runtime`、`shisui-forge` 在 2026-12-12 查询时未注册（未核对是否会被相似名规则拦截）。
+  - 后续（2026-12-12，用户“提交并推送吧，官网也更新一下”）：提交 `ab23497` 已推送，远端 CI 通过；官网指南 `/guides/mcp/` 加入审计摘要与只读会话说明并上线（`8caf916`），回执见 [官网说明](../website/README.md)。未部署 Runtime，未发布到 PyPI。

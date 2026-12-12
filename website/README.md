@@ -58,6 +58,14 @@ CI=true WRANGLER_SEND_METRICS=false wrangler --cwd /tmp \
 
 `wrangler.jsonc` 只绑定静态资产目录 `dist` 与 `forge.ss-data.cc`，关闭 workers.dev 与版本预览 URL；没有 API、数据库、模型、Secret 或 Runtime 绑定。从 `/tmp` 运行，避免仓库根目录的自动配置发现。只使用已有 Cloudflare 授权，不扩大 OAuth 权限。是否上线以部署回执和真实域名的逐文件比对为准。
 
+## Cloudflare 上线回执（2026-12-12，审计摘要与只读会话）
+
+- 源码提交：`8caf916`（`/guides/mcp/` 第 3 节加入 `forge audit --connect` 的说明，“边界”补充只读数据库会话与审计摘要不证明的范围；其余页面不变）。由推送触发的 `Deploy website` 工作流部署，Cloudflare 版本 `86da7d22-9cb7-4f89-8e07-be0b3e109801`。
+- 产物：29 页。发布后线上 `/guides/mcp/` 与本地构建逐字节一致，HTTP 200。本次只比对了这一个改动页面。
+- 部署前对同一构建用真实浏览器检查指南页：1440px 与 390px 无横向溢出、无页面错误。没有重跑链接检查和 axe 自动无障碍检查。
+- 上一条回执的提交 `9c89e61` 因改动本文件又触发过一次内容相同的部署，本条回执的提交同样会触发一次；线上内容以 `8caf916` 的构建为准。
+- 未部署 Forge API、Pi、模型或数据库；R0.6 与 H 门禁不变。
+
 ## Cloudflare 上线回执（2026-12-11，forge connect 指南）
 
 - 源码提交：`2a29a5d`（`/guides/mcp/` 新增“3. 接上你自己的数据库”，原第 3 节改为第 4 节，边界补充 `forge connect` 的限制与实测范围；首页“本地试跑”的入口文字加上“或接上自己的只读库”。其余页面与设计不变）。由推送触发的 `Deploy website` 工作流部署，Cloudflare 版本 `d9544f9f-5842-404c-aa8a-c74d42ad59c3`。
