@@ -334,6 +334,49 @@ def _cmd_review(args: argparse.Namespace) -> None:
         raise SystemExit(1)
 
 
+def _cmd_audit(args: argparse.Namespace) -> None:
+    """Print what agents asked for, what ran, who approved and what was refused over a period."""
+    import httpx
+    from datetime import datetime, timedelta, timezone
+
+    from .audit_summary import render_markdown
+
+    if args.connect:
+        from .connect import connect_state, default_connect_dir
+
+        try:
+            state = connect_state(Path(args.workdir).expanduser() if args.workdir else default_connect_dir())
+            key = Path(state["admin_key_file"]).read_text(encoding="utf-8").strip()
+        except (RuntimeError, OSError) as exc:
+            print(exc, file=sys.stderr)
+            raise SystemExit(2) from exc
+        base_url = state["base_url"]
+    else:
+        base_url, key = args.url.rstrip("/"), os.environ.get(args.api_key_env, "")
+        if not key:
+            print(f"Set {args.api_key_env} to an admin credential", file=sys.stderr)
+            raise SystemExit(2)
+    until = datetime.now(timezone.utc)
+    since = until - timedelta(days=args.days)
+    try:
+        response = httpx.get(f"{base_url}/api/v2/audit/summary", timeout=args.timeout,
+                             params={"since": since.isoformat(), "until": until.isoformat()},
+                             headers={"X-API-Key": key, "Accept": "application/json"})
+        body = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        print(f"Audit request failed: {type(exc).__name__}. Is the Forge server running?", file=sys.stderr)
+        raise SystemExit(2) from exc
+    if response.is_error or not isinstance(body, dict) or body.get("status") != "ok":
+        print(json.dumps(body, ensure_ascii=False, indent=2), file=sys.stderr)
+        raise SystemExit(1)
+    output = json.dumps(body, ensure_ascii=False, indent=2) if args.json_output else render_markdown(body)
+    if args.out:
+        Path(args.out).write_text(output + "\n", encoding="utf-8")
+        print(f"Audit summary written to {args.out}")
+    else:
+        print(output)
+
+
 def _cmd_connect(args: argparse.Namespace) -> None:
     """Serve the caller's own database through a local governed runtime until interrupted."""
     import threading
@@ -365,6 +408,7 @@ def _cmd_connect(args: argparse.Namespace) -> None:
             print("\nConnect an MCP client (no credential goes into its configuration):")
             print(f"  claude mcp add forge -- forge mcp --connect{suffix}")
             print(f"Approve a waiting query:  forge review --connect{suffix} <query_run_id>")
+            print(f"Summarize what happened:  forge audit --connect{suffix}")
             print(f"Audit trail:              {runtime['base_url']}/admin/dashboard "
                   f"(log in with the key in {runtime['admin_key_file']})")
             print("\nThe database role is the final boundary. The admin and reviewer keys are files on this "
@@ -852,6 +896,21 @@ def main() -> None:
     connect_parser.add_argument("--max-rows", type=int, default=200, help="Rows returned per query (default 200)")
     connect_parser.add_argument("--timeout", type=int, default=30, help="Query timeout in seconds (default 30)")
 
+    # ── audit subcommand ──────────────────────────────────────────────────────
+    audit_parser = subparsers.add_parser(
+        "audit", allow_abbrev=False,
+        help="Summarize what agents asked for, what ran, who approved and what was refused",
+        description="Read-only summary of governed QueryRuns for an admin's workspace. "
+                    "It prints no SQL text or result rows.")
+    audit_parser.add_argument("--days", type=float, default=7, help="Period ending now, in days (default 7)")
+    audit_parser.add_argument("--connect", action="store_true", help="Use the running `forge connect` runtime")
+    audit_parser.add_argument("--workdir", help="Connect directory when it is not the default")
+    audit_parser.add_argument("--url", default=os.environ.get("FORGE_BASE_URL", "http://127.0.0.1:8000"))
+    audit_parser.add_argument("--api-key-env", default="FORGE_API_KEY", help="Environment variable containing an admin key")
+    audit_parser.add_argument("--json", dest="json_output", action="store_true", help="Emit the machine-readable summary")
+    audit_parser.add_argument("--out", help="Write the summary to this file instead of printing it")
+    audit_parser.add_argument("--timeout", type=float, default=30.0)
+
     # ── quickstart subcommand ─────────────────────────────────────────────────
     quickstart_parser = subparsers.add_parser(
         "quickstart",
@@ -1047,6 +1106,8 @@ def main() -> None:
         _cmd_review(args)
     elif args.command == "connect":
         _cmd_connect(args)
+    elif args.command == "audit":
+        _cmd_audit(args)
     elif args.command == "mcp":
         from .mcp_server import serve
 

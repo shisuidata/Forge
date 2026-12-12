@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 import sqlite3
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+from jsonschema import ValidationError
 
+from forge.audit_summary import governed_audit_summary
 from forge.explain import ExplainError, project_explain_query_run
 from forge.governance import AuthenticatedPrincipal, GovernanceError
 from forge.governance_mandates import get_mandate
@@ -65,3 +68,30 @@ async def explain_historical_query_run(
         return _error(exc.code, status_code=exc.status_code, version=1)
     except (sqlite3.Error, OSError):
         return _error("governance_unavailable", status_code=503, version=1)
+
+
+def _audit_error(code: str, status_code: int) -> JSONResponse:
+    return JSONResponse({"schema_version": 1, "status": "error", "failure": {
+        "stage": "audit", "code": code, "retryable": status_code == 503}}, status_code=status_code)
+
+
+@router.get("/api/v2/audit/summary")
+async def audit_summary(
+    since: str | None = None,
+    until: str | None = None,
+    actor: AuthenticatedPrincipal = Depends(require_admin_principal),
+):
+    """Admin-only period summary of governed QueryRuns; defaults to the last seven days."""
+    try:
+        end = datetime.fromisoformat(until.replace("Z", "+00:00")) if until else datetime.now(timezone.utc)
+        start = datetime.fromisoformat(since.replace("Z", "+00:00")) if since else end - timedelta(days=7)
+    except ValueError:
+        return _audit_error("audit_period_invalid", 422)
+    try:
+        return await governed_audit_summary(actor, since=start, until=end)
+    except QueryRunError as exc:
+        return _audit_error(exc.code, exc.status_code)
+    except ValidationError:
+        return _audit_error("audit_summary_invalid", 500)
+    except (sqlite3.Error, OSError):
+        return _audit_error("governance_unavailable", 503)

@@ -1,6 +1,6 @@
 # Forge 当前项目状态
 
-> 状态：当前事实投影 · Last updated: 2026-12-11
+> 状态：当前事实投影 · Last updated: 2026-12-12
 >
 > 本页是人和 Coding Agent 进入仓库后的第一入口。它只投影当前有效状态，不替代需求历史、主动计划或架构文档。
 
@@ -30,9 +30,10 @@ Forge 当前验证的是：
 - `REQ-2026-10-16-072` 官网重设计已在本地完成：独立 Astro 首页、暖白/墨黑/锻造橙品牌与 Starlight 文档主题，当前介绍/Quickstart/Benchmark 入口、合成示意和显式验证边界；28页构建及真实产物桌面/手机、交互/搜索/链接/自动无障碍检查通过。未提交、部署、重启 NAS 或关闭 Runtime P0/R0.6/H；详细验证见 `website/README.md`。
 - `REQ-2026-10-16-073` 已完成确认的生成式蚊子品牌接入、全部 26 篇官网文档审核及 Cloudflare 静态发布：`https://forge.ss-data.cc/`，独立 Worker `forge-website`。HTTPS、134 项线上资产与本地构建一致、桌面/手机、搜索和导航已验证；只发布官网，不部署 Runtime、不重启 NAS、不提交/推送 Git，P0/R0.6/H 不变。版本、hash 和回退边界见 `website/README.md`。
 - `REQ-2026-10-25-074` 官网按用户要求完全重做并已部署：以“关口”为概念重画品牌（道闸 F 标记、石墨底与单一警示黄）、首页与 Starlight 文档外观，文档内容与路由不变；首页事实引用 2026-10-22 公开测试摘要并列出未验证范围。28 页 / 1819 个站内链接与锚点有效，axe WCAG A/AA 所检页面 0 违规，线上 113 个文件与提交 `37303a6` 的构建逐字节一致，Cloudflare 版本 `46dd88ff`。不部署 Runtime，不改变 R0.6/H。
-- 2026-10-22 已修复 2026-10-04 评估的全部 P0/P1 发布阻断，并修复同期发现的控制台 AI 面板注入与审批/执行租约到期滞留（零模型调用）。逐项修复、提交与验证见[2026-10-22 公开测试摘要](archive/engineering/latest-test-report-2026-10-22.md)：受测提交 `e50b0a0` 远端 CI 通过，导出目录与 wheel/sdist 全新安装验证通过。升级影响：Assurance 升 `query-assurance-v13`，旧版本 QueryRun 需重新 prepare/审批；Pi 状态库迁移至 schema v5，旧版 Pi 无法再打开。2026-10-25 补齐 Prepare 中断遗留：Forge 新增仅创建者可用的 `GET /api/v2/enforce/query-runs?create_idempotency_key=`，Pi 重试 Prepare 前按被中断尝试的幂等键找回其 QueryRun，仍待审/待执行即取消，并记 `query.uncertain_prepare_settled`；不改变同一 Task 可有多条 QueryRun 的语义。仍开放：只读校验的副作用函数是拒绝清单，数据库只读角色仍是最终边界。不改变 R0.6/H。
+- 2026-10-22 已修复 2026-10-04 评估的全部 P0/P1 发布阻断，并修复同期发现的控制台 AI 面板注入与审批/执行租约到期滞留（零模型调用）。逐项修复、提交与验证见[2026-10-22 公开测试摘要](archive/engineering/latest-test-report-2026-10-22.md)：受测提交 `e50b0a0` 远端 CI 通过，导出目录与 wheel/sdist 全新安装验证通过。升级影响：Assurance 升 `query-assurance-v13`，旧版本 QueryRun 需重新 prepare/审批；Pi 状态库迁移至 schema v5，旧版 Pi 无法再打开。2026-10-25 补齐 Prepare 中断遗留：Forge 新增仅创建者可用的 `GET /api/v2/enforce/query-runs?create_idempotency_key=`，Pi 重试 Prepare 前按被中断尝试的幂等键找回其 QueryRun，仍待审/待执行即取消，并记 `query.uncertain_prepare_settled`；不改变同一 Task 可有多条 QueryRun 的语义。仍开放：只读校验的副作用函数是拒绝清单，数据库只读角色仍是最终边界。（2026-12-12 起执行连接另有会话级只读，见 `REQ-2026-12-12-078`。）不改变 R0.6/H。
 - `REQ-2026-10-28-075` 已批准并在本地实现：自部署的 `forge mcp`（stdio，可选 `[mcp]` extra）让 Claude Code 等 MCP 客户端以 Agent 凭证使用 v2 有界授权链，无审批工具；`forge review` 供指定真人在 Agent 会话外交互批准；`forge mcp --demo` 提供合成沙箱。官方 MCP 客户端测试、Python 3.11/3.14 全套、wheel 安装与 Claude Code 2.1.312 真实冒烟通过，官网指南 `/guides/mcp/` 已上线（Cloudflare 版本 `b06dbed5`）；不设止损日期，外部回执仍未取得，R0.6 不变。其前置文档缺陷已修复：README 与 `docs/agent-integration.md` 的外部接入说明由已关闭（410）的 v1 Enforce 改为 v2 有界授权链，并在全新 Quickstart 沙箱按原文实测。
 - `REQ-2026-12-11-077` 已接受并在本地实现：`forge connect` 把受治理运行时放到调用者自己的数据库前面——实测角色不能写（PostgreSQL 权限检查、SQLite `mode=ro`，其余方言须 `--assume-readonly` 并记为未验证）、从库结构生成不读数据行的 Registry 草稿、启动仅回环的本机服务并签发 Mandate，默认全部表需人审；`forge mcp --connect` 与 `forge review --connect` 读取该会话。已在真实 SQLite 与本机 PostgreSQL 17 验证；已提交 `3e050c6` 并推送，官网指南 `/guides/mcp/` 已加入对应章节并上线（`2a29a5d`，回执见 `website/README.md`）；未用真实 Agent 客户端冒烟、未测其他方言，未部署 Runtime。单机形态下审核人密钥与 Agent 同机，只防误操作。产品收敛为“关口 + 账本”的其余候选（买方审计摘要、审批分级、模型复核、对外表述、商业化路径）仅记录，未批准。不改变 R0.6/H。
+- `REQ-2026-12-12-078` 已接受并在本地实现：执行连接在数据库会话上强制只读（PostgreSQL、SQLite 已实测，MySQL 语句未在真实服务上运行，BigQuery/Snowflake 无此开关），文本检查被绕过时数据库仍拒绝写入；新增只读的审计摘要 `GET /api/v2/audit/summary` 与 `forge audit`，按时间段汇总自主执行、人审、被拒及原因、按表与按审核人的计数，不含 SQL 文本与结果行。可直接 `pip install` 的包名待用户决定。不改变 R0.6/H。
 - 唯一主动计划：`forge-enterprise-evolution-plan.md`。
 - 当前产品主线：**R0 Open-source Trust Runtime Product Cut / Adoption Baseline**；R0.1–R0.5 已完成，当前实施切片为 **R0.6 External Adoption Evidence**。
 - R0.1 Unified Input Contract 已完成：`query-candidate-v1` 将 Direct SQL 与 Forge JSON 建模为互斥候选；两者进入同一 QueryRun 审批/执行链并绑定 `input_kind`、candidate/assurance/policy/registry revision 与 SQL hash。Direct SQL 在服务端执行只读、语法、Registry/ACL 和字段校验，不经 Forge JSON 转换。

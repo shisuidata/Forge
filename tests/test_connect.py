@@ -186,6 +186,64 @@ def test_review_cli_and_mcp_follow_the_running_runtime(tmp_path, monkeypatch, ca
         assert "SELECT name FROM customers" in out and f"{waiting_id}: completed, 2 row(s)" in out
 
 
+def test_audit_summary_counts_what_ran_who_approved_and_what_was_refused(tmp_path, monkeypatch, capsys):
+    workdir = tmp_path / "state"
+    with connected_runtime(database_url=_shop(tmp_path / "shop.db"), workdir=workdir,
+                           autonomous=["orders"], progress=_quiet) as runtime:
+        base = runtime["base_url"]
+        _execute(runtime, _prepare(runtime, "SELECT id FROM orders ORDER BY id"))
+        reviewed = _prepare(runtime, "SELECT o.id, c.name FROM orders o JOIN customers c ON c.id = o.customer_id")
+        reviewer = _key(runtime, "reviewer")
+        approved = httpx.post(f"{base}/api/v2/enforce/query-runs/{reviewed['query_run_id']}/approve",
+                              json={"schema_version": 2, **{k: reviewed["review"][k] for k in HASHES}},
+                              headers={**reviewer, "Idempotency-Key": "approve-" + reviewed["query_run_id"]}, timeout=20)
+        assert approved.status_code in {200, 202}
+        deadline = time.monotonic() + 15
+        while httpx.get(f"{base}/api/v2/enforce/query-runs/{reviewed['query_run_id']}", headers=reviewer,
+                        timeout=20).json()["status"] != "completed":
+            assert time.monotonic() < deadline
+            time.sleep(0.1)
+        waiting = _prepare(runtime, "SELECT phone FROM customers")
+        refused = _prepare(runtime, "DELETE FROM orders")
+        _prepare(runtime, "SELECT name FROM sqlite_master")
+
+        response = httpx.get(f"{base}/api/v2/audit/summary", headers=_key(runtime, "admin"), timeout=20)
+        summary = response.json()
+        assert response.status_code == 200 and summary["status"] == "ok"
+        assert summary["totals"] == {
+            "query_runs": 5, "executed_autonomous": 1, "executed_after_review": 1, "denied": 2, "awaiting": 1,
+            "expired": 0, "cancelled": 0, "failed": 0, "rows_returned": 6, "truncated_results": 0}
+        assert summary["requesters"] == [{"principal_id": "connect-agent", "query_runs": 5, "executed": 2, "denied": 2}]
+        assert summary["approvers"] == [{"principal_id": "connect-reviewer", "approved": 1}]
+        assert {item["reason"]: item["count"] for item in summary["denials"]} == {"sql_safety": 1, "registry_acl": 1}
+        assert summary["tables"] == [
+            {"table": "customers", "executed_autonomous": 0, "executed_after_review": 1},
+            {"table": "orders", "executed_autonomous": 1, "executed_after_review": 1}]
+        assert summary["mandates"] == {"issued": 1, "revoked": 0}
+        assert [item["query_run_id"] for item in summary["attention"]][-1] == refused["query_run_id"]
+        # The summary is a ledger of decisions, not of data: no SQL text, question or value.
+        text = response.text
+        assert "SELECT" not in text and "DELETE" not in text and "Ada" not in text
+        assert waiting["query_run_id"] not in text
+
+        # Only an admin may read it, and an empty or malformed period is refused.
+        for role in ("agent", "reviewer"):
+            assert httpx.get(f"{base}/api/v2/audit/summary", headers=_key(runtime, role), timeout=20).status_code == 403
+        earlier = httpx.get(f"{base}/api/v2/audit/summary", headers=_key(runtime, "admin"), timeout=20,
+                            params={"since": "2020-01-01T00:00:00+00:00", "until": "2020-01-02T00:00:00+00:00"})
+        assert earlier.json()["totals"]["query_runs"] == 0 and earlier.json()["mandates"] == {"issued": 0, "revoked": 0}
+        bad = httpx.get(f"{base}/api/v2/audit/summary", headers=_key(runtime, "admin"), timeout=20,
+                        params={"since": "yesterday"})
+        assert bad.status_code == 422 and bad.json()["failure"]["code"] == "audit_period_invalid"
+
+        monkeypatch.setattr(sys, "argv", ["forge", "audit", "--connect", "--workdir", str(workdir)])
+        cli.main()
+        report = capsys.readouterr().out
+        assert "Ran after a person approved: **1**" in report and "Refused by Forge: **2**" in report
+        assert "| connect-reviewer | 1 |" in report and "not a single read-only query" in report
+        assert "SELECT" not in report
+
+
 def test_connect_command_requires_a_database_url(monkeypatch, capsys):
     monkeypatch.delenv("FORGE_DATABASE_URL", raising=False)
     monkeypatch.setattr(sys, "argv", ["forge", "connect"])
@@ -251,6 +309,25 @@ def test_postgres_probe_tells_a_reader_from_roles_that_can_change_data(postgres)
     assert status == "writable" and any("schema public" in item for item in findings)
     status, findings = _probe(postgres("postgres", ""))
     assert status == "writable" and any("superuser" in item for item in findings)
+
+
+def test_postgres_session_refuses_a_write_even_for_a_role_that_may_write(postgres, monkeypatch):
+    import forge.executor as executor
+
+    url = postgres("writer", "writer-secret")  # holds UPDATE on orders
+    monkeypatch.setattr(executor.cfg, "DATABASE_URL", url)
+    monkeypatch.setattr(executor.cfg, "SQL_DIALECT", "auto")
+    monkeypatch.setattr(executor.cfg, "EXECUTION_ENABLED", True)
+    monkeypatch.setattr(executor, "_engine", create_engine(url))
+    # Simulate a hole in the text guard, so only the database session stands in the way.
+    monkeypatch.setattr(executor, "validate_readonly_sql", lambda sql, dialect=None: None)
+    try:
+        refused = executor.execute("UPDATE orders SET amount = 0")
+        assert not refused.success and refused.error_code == "execution_permission_denied"
+        total = executor.execute("SELECT SUM(amount) AS total FROM orders")
+        assert total.success and float(total.rows[0][0]) == 13.5
+    finally:
+        executor._engine.dispose()
 
 
 def test_postgres_writable_role_is_refused_with_the_findings(postgres, tmp_path):

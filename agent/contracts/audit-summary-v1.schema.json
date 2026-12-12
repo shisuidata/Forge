@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge.local/contracts/audit-summary-v1.schema.json",
+  "title": "Governed QueryRun audit summary v1",
+  "description": "Read-only period projection of one workspace's governed QueryRuns. Carries no SQL text, question or result row.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "status", "period", "scope", "totals", "requesters", "approvers", "denials", "tables", "mandates", "attention", "limitations"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "status": {"const": "ok"},
+    "period": {
+      "type": "object", "additionalProperties": false, "required": ["since", "until"],
+      "properties": {"since": {"type": "string", "format": "date-time"}, "until": {"type": "string", "format": "date-time"}}
+    },
+    "scope": {
+      "type": "object", "additionalProperties": false, "required": ["organization_id", "workspace_id"],
+      "properties": {"organization_id": {"type": "string"}, "workspace_id": {"type": "string"}}
+    },
+    "totals": {
+      "type": "object", "additionalProperties": false,
+      "required": ["query_runs", "executed_autonomous", "executed_after_review", "denied", "awaiting", "expired", "cancelled", "failed", "rows_returned", "truncated_results"],
+      "properties": {
+        "query_runs": {"$ref": "#/$defs/count"}, "executed_autonomous": {"$ref": "#/$defs/count"},
+        "executed_after_review": {"$ref": "#/$defs/count"}, "denied": {"$ref": "#/$defs/count"},
+        "awaiting": {"$ref": "#/$defs/count"}, "expired": {"$ref": "#/$defs/count"},
+        "cancelled": {"$ref": "#/$defs/count"}, "failed": {"$ref": "#/$defs/count"},
+        "rows_returned": {"$ref": "#/$defs/count"}, "truncated_results": {"$ref": "#/$defs/count"}
+      }
+    },
+    "requesters": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["principal_id", "query_runs", "executed", "denied"],
+        "properties": {"principal_id": {"type": "string"}, "query_runs": {"$ref": "#/$defs/count"},
+                       "executed": {"$ref": "#/$defs/count"}, "denied": {"$ref": "#/$defs/count"}}
+      }
+    },
+    "approvers": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["principal_id", "approved"],
+        "properties": {"principal_id": {"type": "string"}, "approved": {"$ref": "#/$defs/count"}}
+      }
+    },
+    "denials": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["reason", "count"],
+        "properties": {"reason": {"type": "string"}, "count": {"$ref": "#/$defs/count"}}
+      }
+    },
+    "tables": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["table", "executed_autonomous", "executed_after_review"],
+        "properties": {"table": {"type": "string"}, "executed_autonomous": {"$ref": "#/$defs/count"},
+                       "executed_after_review": {"$ref": "#/$defs/count"}}
+      }
+    },
+    "mandates": {
+      "type": "object", "additionalProperties": false, "required": ["issued", "revoked"],
+      "properties": {"issued": {"$ref": "#/$defs/count"}, "revoked": {"$ref": "#/$defs/count"}}
+    },
+    "attention": {
+      "type": "array", "maxItems": 20,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["query_run_id", "created_at", "status", "requester", "reason"],
+        "properties": {"query_run_id": {"type": "string"}, "created_at": {"type": "string"},
+                       "status": {"enum": ["denied", "failed"]}, "requester": {"type": "string"}, "reason": {"type": "string"}}
+      }
+    },
+    "limitations": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+  },
+  "$defs": {"count": {"type": "integer", "minimum": 0}}
+}

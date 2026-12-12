@@ -472,8 +472,18 @@ What it does, in order:
 
 State and the audit trail live in `~/.forge/connect` (or `--workdir`) and survive restarts; the directory is bound to one database. The database URL is passed to the server process and never written there. A Mandate lasts at most 24 hours (`--hours`, default 12); run `forge connect` again to renew it, and a restart with the same scope keeps the same Mandate and port so the MCP client keeps working.
 
+To see what happened without reading every run, ask for the period summary (admin only; it carries no SQL text, question or result row):
+
+```bash
+forge audit --connect --days 7          # Markdown: what was asked, what ran, who approved, what was refused and why
+forge audit --connect --json --out audit.json
+```
+
+The same summary is `GET /api/v2/audit/summary?since=…&until=…` on any Forge server (`forge audit --url … --api-key-env …`). It counts requests that reached Forge; it does not show access that bypassed it, and a run that passed was authorized and read-only, not necessarily right.
+
 Limits you should know before pointing it at real data:
 
+- Every query runs in a read-only database session (PostgreSQL `SET TRANSACTION READ ONLY`, SQLite `PRAGMA query_only`, MySQL `SET SESSION TRANSACTION READ ONLY`), so a write is refused by the database even if Forge's SQL check missed it. Verified on SQLite and PostgreSQL; the MySQL statement has not been run against a live server. BigQuery and Snowflake have no such switch.
 - The database role is the final boundary. The read-only check finds no write privilege; it does not rule out a `SECURITY DEFINER` function that writes on the role's behalf.
 - The admin and reviewer keys are files on the same machine as the agent's. An agent that can read your files could use them, so on one machine `forge review` is a gate against mistakes, not against an agent that goes looking. Run `forge connect` under another OS user or host when approval must stay with a person.
 - Only the role's default schema is read (set the role's `search_path` to expose another one). Verified against SQLite and PostgreSQL 17; MySQL and others need `--assume-readonly` and are untested end to end.

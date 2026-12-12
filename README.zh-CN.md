@@ -85,8 +85,18 @@ forge review --connect qr_<query-run-id>      # 读过实际 SQL 后批准一条
 
 状态与审计轨迹保存在 `~/.forge/connect`（或 `--workdir`），重启后保留；一个目录只绑定一个数据库。数据库 URL 只传给服务进程，不写入该目录。Mandate 最长 24 小时（`--hours`，默认 12），到期后重新运行 `forge connect` 续期；范围不变时重启会沿用同一 Mandate 和端口，MCP 客户端无需改配置。
 
+不想逐条翻记录时，可以要一份时间段摘要（仅管理员；不含 SQL 文本、问题和结果行）：
+
+```bash
+forge audit --connect --days 7          # Markdown：问了什么、跑了什么、谁批的、拒了什么及原因
+forge audit --connect --json --out audit.json
+```
+
+任何 Forge 服务上都有同一份摘要：`GET /api/v2/audit/summary?since=…&until=…`（`forge audit --url … --api-key-env …`）。它只统计到达 Forge 的请求，看不到绕过 Forge 的访问；一条查询通过，说明它被授权且只读，不说明口径一定正确。
+
 指向真实数据前需要知道的边界：
 
+- 每条查询都在只读数据库会话中执行（PostgreSQL `SET TRANSACTION READ ONLY`、SQLite `PRAGMA query_only`、MySQL `SET SESSION TRANSACTION READ ONLY`），即使 Forge 的 SQL 检查漏掉了写语句，数据库也会拒绝。已在 SQLite 和 PostgreSQL 上验证；MySQL 的语句没有在真实服务上跑过。BigQuery 和 Snowflake 没有这种会话开关。
 - 数据库角色是最终边界。只读检查只说明没有发现写权限，不能排除以该角色身份写入的 `SECURITY DEFINER` 函数。
 - 管理员和审核人密钥与 Agent 的密钥是同一台机器上的文件，能读你文件的 Agent 也能读到它们。因此单机形态下 `forge review` 防的是误操作，不是有意越权的 Agent；审批必须由人掌握时，把 `forge connect` 放到另一个系统用户或主机上运行。
 - 只读取该角色的默认 schema（要暴露其他 schema，请设置角色的 `search_path`）。已在 SQLite 和 PostgreSQL 17 上验证；MySQL 等需要 `--assume-readonly`，未做端到端验证。

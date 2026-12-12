@@ -39,6 +39,8 @@ forge quickstart --agent --yes --serve --workdir .forge/sandbox
 
 沙箱用隔离合成 SQLite 登记 `quickstart-admin`、`quickstart-reviewer`、`quickstart-agent` 三个主体，并把它们的凭证留在工作目录（0600）。服务保持运行后，可用这三份凭证依次完成签发 Mandate → Agent prepare → 自主执行 / 审核人批准 → Explain → 撤销。逐条命令与请求样例见 [README 的 “Connect your own agent (governed API v2)”](../README.md#connect-your-own-agent-governed-api-v2)；这些命令已在本地沙箱实测。
 
+执行连接在数据库会话上强制只读（PostgreSQL `SET TRANSACTION READ ONLY`、SQLite `PRAGMA query_only = ON`、MySQL/MariaDB `SET SESSION TRANSACTION READ ONLY`），即使 SQL 文本检查漏掉写语句，数据库也会拒绝，错误码为 `execution_permission_denied`。SQLite 与 PostgreSQL 已实测（PostgreSQL 用持有 `UPDATE` 权限的角色验证）；MySQL 语句未在真实服务上运行；BigQuery、Snowflake 没有对应开关，仍只靠角色权限。
+
 不使用沙箱时，执行还需要 `AUTH_ENABLED=true`、`EXECUTION_ENABLED=true`，以及已确认只读的数据源（`DATABASE_READONLY_CONFIRMED=true`）。数据库只读角色是最终边界；Forge 的只读校验对副作用函数采用拒绝清单，不能替代数据库权限。
 
 ## MCP 接入（`forge mcp`）
@@ -75,6 +77,14 @@ forge quickstart --agent --yes --serve --workdir .forge/sandbox
 - 工作目录（默认 `~/.forge/connect`，0700）保存 Registry 草稿、QueryRun 与治理事件、三份 0600 密钥文件和 `connect.json`；数据库 URL 不写入。重启沿用主体、凭证与历史记录；范围不变且 Mandate 仍有效时沿用同一 Mandate 与端口，范围变化则撤销旧 Mandate 并重新签发，表范围变化记为 `acl.changed` 事件。
 - **单机形态的边界**：管理员、审核人密钥与 Agent 密钥在同一台机器上，能读取操作者文件的 Agent 也能读取它们。此形态下人工审核防误操作，不防有意越权；职责分离需要把 `forge connect` 放到另一个系统用户或主机，或采用上文的正式部署。数据库只读角色始终是最终边界。
 - 只读检查不能排除以该角色身份写入的 `SECURITY DEFINER` 函数；只读取默认 schema；已在 SQLite 与 PostgreSQL 17 实测，其余方言未做端到端验证。
+
+## 审计摘要（`forge audit`）
+
+`GET /api/v2/audit/summary?since=<ISO>&until=<ISO>`（仅管理员，默认最近 7 天）返回管理员所在工作区的时间段投影，契约见 [audit-summary-v1](../agent/contracts/audit-summary-v1.schema.json)。CLI：`forge audit [--connect | --url … --api-key-env …] [--days N] [--json] [--out 文件]`，默认输出 Markdown。
+
+- 内容：请求总数；自主执行、人审后执行、被拒、等待中、审核过期、取消、数据库执行失败的数量；返回行数与被截断的结果数；按请求方、审核人、被拒原因（未通过的检查）、被读取的表分组；期间签发与撤销的 Mandate 数；最近 20 条被拒或失败的运行编号。
+- 只读投影：直接读取 QueryRun 与 Mandate 存储，不新增状态或第二份审计真相源；不返回 SQL 文本、问题或结果行。
+- 不证明的事：只统计到达 Forge 的请求；数字是存储当前状态的读数，单条运行的证据完整性仍以 Explain 为准；通过的查询只说明被授权且只读，不说明业务口径正确。
 
 ## 调用约束
 

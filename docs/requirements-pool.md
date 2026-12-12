@@ -2624,3 +2624,22 @@ Forge 的公开定位面向国际开源开发者，但 GitHub 仓库首页默认
   - 测试：`tests/test_connect.py` 9 项，覆盖真实 SQLite（含带空格路径与视图）与本机 PostgreSQL 17 实例（只读、可写、可建表、超级用户四种角色）；PostgreSQL 用例在没有服务端二进制的环境跳过。全量回归：Python 3.14 全套 1071 passed / 26 skipped；未改动 Pi 与 Python/Pi Contract，未跑 Pi 测试。
   - 未做：未用真实 Agent 客户端（如 Claude Code）冒烟，只经官方 MCP 客户端 stdio 验证；未测 MySQL、BigQuery、Snowflake；未更新官网指南；未提交、未推送、未部署。
   - 后续（2026-12-11，用户先后要求“提交并推送吧”“把官网指南也更新一下”）：代码与文档提交 `3e050c6` 已推送，远端 CI 通过；官网指南 `/guides/mcp/` 新增“接上你自己的数据库”一节并经推送触发的工作流上线（`2a29a5d`），回执见 [官网说明](../website/README.md)。未部署 Runtime。
+
+## REQ-2026-12-12-078：会话级只读与审计摘要（“关口更硬、账本可见”）
+
+- **原始表达与决定**：用户 2026-12-12 问“除了招募之外，我们本身还有什么功能可以做还没有做的地方”。助手把候选分为“不依赖外部反馈、现在就值得做”（执行连接强制只读事务、审计摘要、可直接 `pip install`、MySQL 只读检查与非默认 schema）和“应等真实使用再定形”（审批分级、审批推送到飞书/钉钉、长期运行 Agent 的授权续期、列级控制、Registry 补语义、模型复核），并建议先做只读事务和审计摘要、再定包名。用户回复“按照你的建议继续吧”。
+- **状态**：accepted（范围：会话级只读、审计摘要；包名只给出候选，待用户决定）→ implementation verified（本地 SQLite 与本机 PostgreSQL 17）。其余候选为 captured，未批准实施。
+- **问题证据**：执行器此前不在数据库会话上设只读，写语句只靠 SQL 文本检查（对副作用函数是拒绝清单）和数据库角色权限两层；查询、审批、拒绝的记录都在 QueryRun 存储里，但只有逐条列表（`/admin/audit`、Dashboard）和单条 Explain，没有一份“这段时间查了什么、拦了什么、谁批的”的可读汇总。
+- **价值**：只读从两层变三层，文本检查与角色权限都出错时数据库仍拒绝写入；预防型产品第一次能把“拦下来的事”交给不在 Agent 会话里的人看。
+- **边界**：
+  - 会话级只读只加在现有执行路径上，不改变审批、Assurance 或状态机；会话设置失败即执行失败（失败关闭）。BigQuery、Snowflake 无对应开关，不宣称覆盖。
+  - 审计摘要是 QueryRun 与 Mandate 存储的只读投影：仅管理员、仅本工作区，不新增状态或第二份审计真相源，不返回 SQL 文本、问题或结果行。它不是合规报告，也不验证单条运行的证据完整性。
+- **风险和缓解**：MySQL 的只读语句本机无服务可验证，可能在某些版本或代理后表现不同；失败时表现为执行失败而不是放行，并在文档中标明未实测。摘要可能被读成“全部访问记录”：在输出末尾固定写明只统计到达 Forge 的请求。
+- **替代方案**：只读只靠文档要求用户配置只读角色（现状，角色配错时无兜底）；摘要只做 Dashboard 页面（买方多半不登录本机服务，Markdown 文件更容易转交）。
+- **机会成本**：不推进审批分级、渠道审批与语义补全；这些按上面的判断等真实使用后再定。
+- **验收**：文本检查被绕过时，SQLite 与 PostgreSQL（含持有 `UPDATE` 权限的角色）上的写语句被数据库拒绝并返回 `execution_permission_denied`，数据不变；摘要对一组已知运行给出确切计数（自主、人审、被拒及原因、等待、按表、按审核人），Agent 与审核人凭证读取返回 403，响应中不含 SQL 文本与数据取值。
+- **实施与验证（2026-12-12）**：
+  - `forge/executor.py` 新增 `_enforce_readonly_session`，在每次执行前设置只读会话；MySQL 的 “READ ONLY transaction” 错误归入 `execution_permission_denied`。
+  - 新增 `forge/audit_summary.py`、契约 `audit-summary-v1`、`GET /api/v2/audit/summary` 与 `forge audit`（`--connect`、`--days`、`--json`、`--out`）；`forge connect` 的输出加入该命令。
+  - 测试：`tests/test_executor.py` 1 项、`tests/test_connect.py` 2 项（PostgreSQL 用例在没有服务端二进制的环境跳过）。全量回归：Python 3.14 全套 1074 passed / 26 skipped；未改动 Pi，未跑 Pi 测试。
+  - 未做：MySQL 只读语句未在真实服务上运行；未更新官网；包名未定——PyPI 上 `forge`、`forge-runtime`、`forgegate` 已被占用，`forge-trust`、`forge-gate`、`forge-data`、`forge-data-runtime`、`shisui-forge` 在 2026-12-12 查询时未注册（未核对是否会被相似名规则拦截）。

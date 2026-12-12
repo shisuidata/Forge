@@ -54,6 +54,7 @@ _CONTRACT_FILES = {
     "enforce_query_response_v2": "enforce-query-response-v2.schema.json",
     "explain_query_response_v2": "explain-query-response-v2.schema.json",
     "product_projection_v1": "product-projection-v1.schema.json",
+    "audit_summary_v1": "audit-summary-v1.schema.json",
 }
 
 

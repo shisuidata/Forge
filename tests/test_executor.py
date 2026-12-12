@@ -108,6 +108,19 @@ def test_execution_disabled_cannot_reach_database(sqlite_executor, monkeypatch):
     assert not result.success and result.error_code == "execution_disabled"
 
 
+def test_database_session_refuses_a_write_the_sql_guard_missed(sqlite_executor, monkeypatch):
+    with sqlite_executor.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE ledger (n INTEGER)")
+        conn.exec_driver_sql("INSERT INTO ledger VALUES (1)")
+    # Simulate a hole in the text guard: the write reaches the database connection.
+    monkeypatch.setattr(executor, "validate_readonly_sql", lambda sql, dialect=None: None)
+
+    result = executor.execute("INSERT INTO ledger VALUES (2)")
+
+    assert not result.success and result.error_code == "execution_permission_denied"
+    assert executor.execute("SELECT COUNT(*) AS n FROM ledger").rows[0][0] == 1
+
+
 def test_sqlite_authorizer_denial_has_permission_code(sqlite_executor):
     with sqlite_executor.connect() as conn:
         conn.connection.driver_connection.set_authorizer(

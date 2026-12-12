@@ -94,6 +94,22 @@ def _get_engine():
     return _engine
 
 
+def _enforce_readonly_session(conn) -> None:
+    """Have the database itself refuse writes for this query, whatever the SQL guard let through.
+
+    The text guard is a denylist and the role's privileges are only as tight as someone made
+    them; a read-only transaction holds even when both are wrong. BigQuery and Snowflake have
+    no such session switch, so there the role alone is the boundary.
+    """
+    dialect = conn.dialect.name
+    if dialect == "postgresql":
+        conn.exec_driver_sql("SET TRANSACTION READ ONLY")
+    elif dialect in {"mysql", "mariadb"}:
+        conn.exec_driver_sql("SET SESSION TRANSACTION READ ONLY")
+    elif dialect == "sqlite":
+        conn.exec_driver_sql("PRAGMA query_only = ON")
+
+
 def _apply_statement_timeout(conn, timeout_seconds: int) -> None:
     """Apply a best-effort per-statement timeout for supported dialects."""
     if timeout_seconds <= 0:
@@ -219,6 +235,7 @@ def execute(sql: str, max_rows: int = 200) -> ExecutionResult:
         timeout_seconds = _bounded_timeout_seconds()
         engine = _get_engine()
         with engine.connect() as conn:
+            _enforce_readonly_session(conn)
             _apply_statement_timeout(conn, timeout_seconds)
             with _sqlite_timeout_guard(conn, timeout_seconds):
                 result = conn.execute(sa_text(sql))
@@ -267,7 +284,8 @@ def _execution_failure(exc: Exception) -> ExecutionResult:
     ):
         return _failure("execution_timeout", "查询超时，请缩小查询范围后重试。")
     if sqlstate == "42501" or sqlite_code in {8, 23} or any(
-        token in message for token in ("permission denied", "readonly", "read-only", "not authorized", "prohibited")
+        token in message for token in ("permission denied", "readonly", "read-only", "read only",
+                                       "not authorized", "prohibited")
     ):
         return _failure("execution_permission_denied", "数据库拒绝了该操作，请确认只读权限和查询范围。")
     if sqlstate in {"42703", "42P01"} or any(
